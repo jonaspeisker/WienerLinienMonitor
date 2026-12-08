@@ -139,6 +139,7 @@ class TraficManager {
         std::vector<String> splitToString(const String& input);
 };
 
-Monitor* findMonitor(std::vector<Monitor>& monitors, const String& line_name, const String& stop_name);
+// Sort single-departure monitors by countdown and keep only the first MAX_DEPARTURES
+void sortAndLimitDepartures(std::vector<Monitor>& monitors);
 
 #endif//__TRAFFIC_H__

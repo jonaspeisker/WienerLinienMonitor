@@ -22,6 +22,8 @@
 #define NS_SETTINGS ("Settings")
 
 #define NUMBER_COUNTDOWNS (2)
+// Each departure is its own row. Pages rotate within DATA_UPDATE_DELAY, so cap the total for a readable page time
+#define MAX_DEPARTURES (12)
 #define SOFT_RESET_TIME (5000)
 #define HARD_RESET_TIME (30000)
 #define ERROR_RESET_DELAY (10000)

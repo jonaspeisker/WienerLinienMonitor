@@ -159,7 +159,7 @@ void OEBBDeparture::task_update(void *pvParameters) {
                 instance->monitors.clear();
                 instance->fill_monitors_from_json(root);
                 instance->monitors.shrink_to_fit();
-                Serial.printf("Merged into %d OEBB monitors.\n", instance->monitors.size());
+                Serial.printf("Kept %d OEBB departures.\n", instance->monitors.size());
                 xSemaphoreGive(instance->internal_mutex);
                 // Notify data coordinator of data update
                 if (instance->notification != nullptr) {
@@ -249,29 +249,16 @@ void OEBBDeparture::fill_monitors_from_json(JsonDocument& root) {
         vehicle.is_cancelled = false;
         vehicle.is_airport = towards.indexOf("Flughafen") >= 0;
 
-        Monitor* monitor_p = findMonitor(this->monitors, line_name, stop);
-        if (monitor_p) {
-            // Monitor with line name and stop already exists -> different towards
-            monitor_p->vehicles.push_back(vehicle);
-        } else {
-            Monitor monitor;
-            monitor.line = line_name;
-            monitor.stop = stop;
-            monitor.towards = towards;
-            monitor.is_barrier_free = false;
-            monitor.vehicles.push_back(vehicle);
-            this->monitors.push_back(monitor);
-        }
+        // Every departure gets its own monitor (one row on screen)
+        Monitor monitor;
+        monitor.line = line_name;
+        monitor.stop = stop;
+        monitor.towards = towards;
+        monitor.is_barrier_free = false;
+        monitor.vehicles.push_back(vehicle);
+        this->monitors.push_back(std::move(monitor));
     }
-    for (auto& m : this->monitors) {
-        // sort vehicles by departure time
-        std::sort(
-            m.vehicles.begin(), m.vehicles.end(),
-            [](const Vehicle& a, const Vehicle& b) {
-                return a.countdown < b.countdown;
-            }
-        );
-    }
+    sortAndLimitDepartures(this->monitors);
 }
 
 OEBBDeparture::OEBBDeparture() : internal_mutex(nullptr), handle_timer_update(nullptr), handle_task_update(nullptr), notification(nullptr) {

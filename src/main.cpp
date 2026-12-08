@@ -49,9 +49,9 @@ void task_data_coordinator(void* pvParameters) {
     static std::vector<Monitor> oebb_data;
     static uint32_t no_data_counter = 0;
 
-    combined_data.reserve(32);
-    wl_data.reserve(16);
-    oebb_data.reserve(16);
+    combined_data.reserve(2 * MAX_DEPARTURES);
+    wl_data.reserve(MAX_DEPARTURES);
+    oebb_data.reserve(MAX_DEPARTURES);
 
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -67,6 +67,8 @@ void task_data_coordinator(void* pvParameters) {
             oebb_departure.get_latest_snapshot(oebb_data);
             combined_data.insert(combined_data.end(), oebb_data.begin(), oebb_data.end());
         }
+        // Interleave WL and OEBB departures by countdown and keep the soonest ones
+        sortAndLimitDepartures(combined_data);
         
         if (combined_data.size() > 0) {
             if(traffic_manager.acquire() == pdTRUE){

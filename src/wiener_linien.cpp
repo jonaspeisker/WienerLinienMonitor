@@ -103,7 +103,7 @@ void WLDeparture::task_update(void * pvParameters) {
                     } else {
                         Serial.println(F("Data update notification skipped."));
                     }
-                    Serial.printf("Merged into %d WL monitors.\n", instance->monitors.size());
+                    Serial.printf("Kept %d WL departures.\n", instance->monitors.size());
                 }
             } else {
                 Serial.printf("HTTP Code: %d\n", http_code);
@@ -172,27 +172,22 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
                 }
                 String line_towards = fix_json(json_line["towards"].as<String>());
                 bool line_barrierfree = json_line["barrierFree"].as<bool>();
-                Monitor* monitor_p = findMonitor(this->monitors, line_name, stop_name);
-                Monitor monitor;
-                monitor.line = line_name;
-                monitor.stop = stop_name;
-                monitor.towards = line_towards;
-                monitor.is_barrier_free = line_barrierfree;
+                const TrafficInfo* line_info = nullptr;
                 for (const auto& info : traffic_infos) {
                     if (info.hasRelatedLine(line_name)) {
-                        if (monitor_p) {
-                            monitor_p->traffic_info = info;
-                        } else {
-                            monitor.traffic_info = info;
-                        }
+                        line_info = &info;
                         break;
                     }
                 }
-                
+
                 const JsonVariant json_departure = json_line["departures"]["departure"];
                 if (json_departure.is<JsonArray>()) {
+                    int line_departures = 0;
                     for (const auto& departure : json_departure.as<JsonArray>()) {
-                        int countdown = -1;
+                        if (line_departures >= MAX_DEPARTURES) {
+                            // Departures are chronological, later ones can't make it into the overall limit
+                            break;
+                        }
                         const JsonObject departureTime = departure["departureTime"];
                         if (!departureTime.isNull()) {
                             Vehicle vehicle;
@@ -211,33 +206,28 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
                                 vehicle.has_folding_ramp = json_vehicle["foldingRamp"].as<bool>();
                             } else {
                                 // take information in upper lavel
-                                vehicle.line = monitor.line;
-                                vehicle.towards = monitor.towards;
-                                vehicle.is_barrier_free = monitor.is_barrier_free;
+                                vehicle.line = line_name;
+                                vehicle.towards = line_towards;
+                                vehicle.is_barrier_free = line_barrierfree;
                                 vehicle.has_folding_ramp = false;
                             }
-                            if (monitor_p) {
-                                //Monitor with line name already exists -> different towards
-                                monitor_p->vehicles.push_back(vehicle);
-                            } else {
-                                monitor.vehicles.push_back(vehicle);
+                            // Every departure gets its own monitor (one row on screen)
+                            Monitor monitor;
+                            monitor.line = line_name;
+                            monitor.stop = stop_name;
+                            monitor.towards = vehicle.towards;
+                            monitor.is_barrier_free = vehicle.is_barrier_free;
+                            if (line_info) {
+                                monitor.traffic_info = *line_info;
                             }
+                            monitor.vehicles.push_back(vehicle);
+                            this->monitors.push_back(std::move(monitor));
+                            line_departures++;
                         }
                     }
-                    if (monitor_p) {
-                        // sort vehicles by arriving time
-                        std::sort(
-                            monitor_p->vehicles.begin(), monitor_p->vehicles.end(),
-                            [](const Vehicle& a, const Vehicle& b) {
-                                return a.countdown < b.countdown;
-                            }
-                        );
-                    }
                 }
-                if (!monitor_p && !monitor.vehicles.empty()) {
-                    // New monitor with linename and stop (skipped if all departures were filtered)
-                    this->monitors.push_back(monitor);
-                }
+                // Trim after every line to keep the heap usage bounded
+                sortAndLimitDepartures(this->monitors);
             }
         }
     }

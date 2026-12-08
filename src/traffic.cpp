@@ -11,13 +11,16 @@ TraficManager::TraficManager(): shift_cnt(0), countdown_idx(0), p_trafic_clock(n
     this->internal_mutex = xSemaphoreCreateMutex();
 }
 
-Monitor* findMonitor(std::vector<Monitor>& monitors, const String& line_name, const String& stop_name) {
-    for (auto& m : monitors) {
-        if (m.line == line_name && m.stop == stop_name) {
-            return &m;
+void sortAndLimitDepartures(std::vector<Monitor>& monitors) {
+    std::stable_sort(
+        monitors.begin(), monitors.end(),
+        [](const Monitor& a, const Monitor& b) {
+            return a.vehicles[0].countdown < b.vehicles[0].countdown;
         }
+    );
+    if (monitors.size() > MAX_DEPARTURES) {
+        monitors.resize(MAX_DEPARTURES);
     }
-    return nullptr;
 }
 
 TrafficClock::TrafficClock(long ms_perCountdown, long cd_perIterations, long it_perHour)
