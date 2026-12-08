@@ -27,6 +27,7 @@ class PowerManager {
         int bl_pwm_channel;
         bool use_bl_pwm;
         bool _is_portal_active;
+        void (*on_reconfigured)();
         
         void backlight_fade_in(int target_level = DEFAULT_MAX_LEVEL, int duration = DEFAULT_DURATION);
         
@@ -101,6 +102,11 @@ class PowerManager {
         void wifi_stop();
 
         void notify_reconfiguration();
+
+        /**
+         * @brief Register a callback that runs after the config portal saved new settings.
+         */
+        void set_reconfigure_callback(void (*callback)());
 
         void task_suspend();
 

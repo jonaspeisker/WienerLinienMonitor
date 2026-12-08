@@ -6,7 +6,7 @@
 #include "screen.h"
 
 
-PowerManager::PowerManager() : task_screen(nullptr), task_reconfigure(nullptr), bl_pwm_channel(0), use_bl_pwm(false), _is_portal_active(false) {
+PowerManager::PowerManager() : task_screen(nullptr), task_reconfigure(nullptr), bl_pwm_channel(0), use_bl_pwm(false), _is_portal_active(false), on_reconfigured(nullptr) {
 
 }
 
@@ -352,6 +352,10 @@ void PowerManager::notify_reconfiguration(){
     xTaskNotifyGive(this->task_reconfigure);
 }
 
+void PowerManager::set_reconfigure_callback(void (*callback)()){
+    this->on_reconfigured = callback;
+}
+
 void PowerManager::task_suspend(){
     if(task_screen != nullptr){
         eTaskState tstate = eTaskGetState(task_screen);
@@ -440,6 +444,10 @@ void PowerManager::task_config_portal(void *pvParameters) {
             pm->backlight_on(100);
         }
         pm->reconfigure();
+        if(pm->on_reconfigured) {
+            // Let the data sources pick up the new settings (e.g. a changed EVA)
+            pm->on_reconfigured();
+        }
         if(pm->is_eco_active()) {
             pm->display_off();
             if (config.get_eco_mode() == ECO_HEAVY) {

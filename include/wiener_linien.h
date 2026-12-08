@@ -1,10 +1,11 @@
 #ifndef __WIENER_LINIEN_H__
 #define __WIENER_LINIEN_H__
 
+#include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 
-#include "json.h"
 #include "traffic.h"
 
 #define URL_WIENER_LINIEN "https://www.wienerlinien.at/ogd_realtime/monitor?activateTrafficInfo=stoerunglang&rbl="
@@ -29,6 +30,9 @@ class WLDeparture {
     public:
         explicit WLDeparture();
 
+        /**
+         * @brief Start the update task and timer, or trigger an immediate update if already running.
+         */
         void setup();
 
         void set_notification(TaskHandle_t task);

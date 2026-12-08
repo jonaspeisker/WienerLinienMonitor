@@ -1,5 +1,37 @@
 #include "config.h"
 
+std::vector<String> parse_line_filter(const String& value) {
+    std::vector<String> filters;
+    int pos = 0;
+    while (pos < (int)value.length()) {
+        int end = value.indexOf(',', pos);
+        if (end == -1) {
+            end = value.length();
+        }
+        String entry = value.substring(pos, end);
+        entry.replace(" ", "");
+        if (entry.length()) {
+            filters.push_back(entry);
+        }
+        pos = end + 1;
+    }
+    return filters;
+}
+
+bool line_matches_filter(const std::vector<String>& filters, const String& line) {
+    if (filters.empty()) {
+        return true;
+    }
+    String normalised = line;
+    normalised.replace(" ", "");
+    for (const String& entry : filters) {
+        if (entry == normalised) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Configuration::Configuration() : ram_eco_mode(ECO_LIGHT), ram_eco_state(ECO_OFF), ram_brightness(100.0) {}
 
 Configuration& Configuration::getInstance() {
@@ -81,6 +113,7 @@ const String& Configuration::get_eva_filter() {
 
 void Configuration::set_rbl(const String& value) {
     this->ram_rbl = value;
+    this->ram_rbl.trim();
     this->begin();
     this->db.putString(PREF_RBL, this->ram_rbl);
     this->end();
@@ -92,6 +125,7 @@ const String& Configuration::get_rbl() {
 
 void Configuration::set_eva(const String& value) {
     this->ram_eva = value;
+    this->ram_eva.trim();
     this->begin();
     this->db.putString(PREF_EVA, this->ram_eva);
     this->end();

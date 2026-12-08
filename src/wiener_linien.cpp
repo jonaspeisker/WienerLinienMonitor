@@ -20,9 +20,9 @@ void WLDeparture::task_update(void * pvParameters) {
     WLDeparture* instance = (WLDeparture*)pvParameters;
     NetworkManager& network = NetworkManager::getInstance();
     Configuration& config = Configuration::getInstance();
-    JsonDocument filter;
     // To filter the huge json WL is providing
-    if(filter["data"].isNull()){
+    JsonDocument filter;
+    {
         JsonObject filter_data = filter["data"].to<JsonObject>();
 
         JsonObject filter_monitors = filter_data["monitors"].add<JsonObject>();
@@ -50,10 +50,6 @@ void WLDeparture::task_update(void * pvParameters) {
         filter_trafficInfos["description"] = true;
         filter_trafficInfos["relatedLines"] = true;
     }    
-    char url[140] = URL_WIENER_LINIEN; // 11 RBLs reserved
-    const int pos = strlen(url);
-    // To switch away from stream parsing if it fails, currently disabled
-    bool use_stream_parsing = false;
     while(true) {
         // 1. SLEEP: Wait indefinitely for the Timer to notify this task
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -65,59 +61,35 @@ void WLDeparture::task_update(void * pvParameters) {
                 continue;
             }
             const String& rbl = config.get_rbl();
-            int rbl_length = rbl.length();
-            if(!rbl_length){
+            if(!rbl.length()){
                 Serial.println(F("Couldn't fetch data - no RBL specified."));
                 network.release();
                 continue;
             }
-            for(int i = pos; i<pos+rbl_length; i++){
-                url[i] = rbl[i-pos];
-            }
-            url[pos+rbl_length] = '\0';
-            Serial.printf("Fetching: %s\n", url);
+            String url = URL_WIENER_LINIEN + rbl;
+            Serial.printf("Fetching: %s\n", url.c_str());
 
-            // Start the HTTP request, reuse the SSL connection to avaoid failure because of heap fragmentation
+            // Start the HTTP request, reuse the SSL connection to avoid failure because of heap fragmentation
             https.begin(instance->secure_client, url);
             int http_code = https.GET();
 
             // Check if the request was successful
             if (http_code == HTTP_CODE_OK) {
                 JsonDocument root;
-                // Stream parsing does not always work :/ (very large JSON this fails)
-                DeserializationError error;
-                if(use_stream_parsing){
-                    error = deserializeJson(
-                        root,
-                        https.getStream(),
-                        DeserializationOption::Filter(filter),
-                        DeserializationOption::NestingLimit(16)
-                    );
-                } else {
-                    error = deserializeJson(
-                        root,
-                        https.getString(),
-                        DeserializationOption::Filter(filter),
-                        DeserializationOption::NestingLimit(16)
-                    );
-                }
+                // Read the whole body first, stream parsing fails for very large JSON
+                DeserializationError error = deserializeJson(
+                    root,
+                    https.getString(),
+                    DeserializationOption::Filter(filter),
+                    DeserializationOption::NestingLimit(16)
+                );
                 if (error) {
-                    Serial.printf("JSON parsing error: %S\n", error.c_str());
-                    switch (error.code())
-                    {
-                        case DeserializationError::Code::InvalidInput:
-                            // The first time Stream parsing fails, switch to String
-                            use_stream_parsing = false;
-                            break;
-                        case DeserializationError::Code::NoMemory:
-                            // Not enough memory to parse - restarting
-                            Serial.println(F("Not enough memory to deserialise the json from WienerLinien API"));
-                            delay(ERROR_RESET_DELAY);
-                            ESP.restart();
-                            break;
-                        
-                        default:
-                            break;
+                    Serial.printf("JSON parsing error: %s\n", error.c_str());
+                    if (error.code() == DeserializationError::Code::NoMemory) {
+                        // Not enough memory to parse - restarting
+                        Serial.println(F("Not enough memory to deserialise the json from WienerLinien API"));
+                        delay(ERROR_RESET_DELAY);
+                        ESP.restart();
                     }
                 } else if (xSemaphoreTake(instance->internal_mutex, portMAX_DELAY) == pdTRUE) {
                     instance->monitors.clear();
@@ -129,7 +101,7 @@ void WLDeparture::task_update(void * pvParameters) {
                     } else {
                         Serial.println(F("Data update notification skipped."));
                     }
-                    Serial.printf("Merged into %ld monitors.\n", instance->monitors.size());
+                    Serial.printf("Merged into %d WL monitors.\n", instance->monitors.size());
                 }
             } else {
                 Serial.printf("HTTP Code: %d\n", http_code);
@@ -182,38 +154,16 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
     }
 
     const JsonArray json_monitors = data["monitors"];
-    Serial.printf("Received %d monitor from WinerLinien API\n", json_monitors.size());
+    Serial.printf("Received %d monitors from WienerLinien API.\n", json_monitors.size());
     if (!json_monitors.isNull()) {
-        String rbl_filter = config.get_rbl_filter();
-        std::vector<String> filters;
-        if(rbl_filter.length()){
-            int pos = 0, end = rbl_filter.indexOf(",", pos);
-            if(end == -1){
-                filters.push_back(rbl_filter);
-            } else {
-                do {
-                    filters.push_back(rbl_filter.substring(pos, end));
-                    pos = end+1;
-                    end = rbl_filter.indexOf(",", pos);
-                } while(end != -1);
-                //Add the last elment
-                filters.push_back(rbl_filter.substring(pos));
-            }
-        }
+        const std::vector<String> filters = parse_line_filter(config.get_rbl_filter());
         for (const auto& json_monitor : json_monitors) {
             const JsonArray json_lines = json_monitor["lines"];
             const JsonObject json_stop = json_monitor["locationStop"]["properties"];
             String stop_name = Screen::ConvertGermanToLatin(json_stop["title"].as<String>());
             for (const auto& json_line : json_lines) {
                 String line_name = json_line["name"].as<String>();
-                bool filter_match = filters.empty();
-                for(String filter : filters){
-                    if(filter == line_name) {
-                        filter_match = true;
-                        break;
-                    }
-                }
-                if(!filter_match){
+                if(!line_matches_filter(filters, line_name)){
                     continue;
                 }
                 String line_towards = fix_json(json_line["towards"].as<String>());
@@ -287,36 +237,44 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
 
 WLDeparture::WLDeparture() : internal_mutex(nullptr), handle_timer_update(nullptr), handle_task_update(nullptr), notification(nullptr){
     this->internal_mutex = xSemaphoreCreateMutex();
-    this->secure_client = WiFiClientSecure();
     this->secure_client.setInsecure();
 }
 
 void WLDeparture::setup(){
-    BaseType_t status = xTaskCreatePinnedToCore(
-        &task_update,
-        "task_update_wl",
-        1024 * 24,
-        this,
-        2,
-        &handle_task_update,
-        APP_CPU_NUM
-    );
-    if(status != pdTRUE){
-        Serial.printf("Could not create update task for WienerLinien: %d\n", status);
+    if (this->handle_task_update == nullptr) {
+        BaseType_t status = xTaskCreatePinnedToCore(
+            &task_update,
+            "task_update_wl",
+            1024 * 24,
+            this,
+            2,
+            &handle_task_update,
+            APP_CPU_NUM
+        );
+        if(status != pdTRUE){
+            Serial.printf("Could not create update task for WienerLinien: %d\n", status);
+            this->handle_task_update = nullptr;
+            return;
+        }
     }
-    this->handle_timer_update = xTimerCreate(
-        "timer_update_wl",
-        pdMS_TO_TICKS(DATA_UPDATE_DELAY),
-        pdTRUE,
-        (void*)this,
-        &callback_timer_update
-    );
-
-    if (this->handle_timer_update != NULL) {
-        // Run the update function immediately once
-        callback_timer_update(this->handle_timer_update);
-        xTimerStart(this->handle_timer_update, 0);
-    }    
+    if (this->handle_timer_update == nullptr) {
+        this->handle_timer_update = xTimerCreate(
+            "timer_update_wl",
+            pdMS_TO_TICKS(DATA_UPDATE_DELAY),
+            pdTRUE,
+            (void*)this,
+            &callback_timer_update
+        );
+        if (this->handle_timer_update != nullptr) {
+            xTimerStart(this->handle_timer_update, 0);
+        }
+    }
+    // Clear data of a previous RBL and update immediately (e.g. after a changed configuration)
+    if (xSemaphoreTake(this->internal_mutex, portMAX_DELAY) == pdTRUE) {
+        this->monitors.clear();
+        xSemaphoreGive(this->internal_mutex);
+    }
+    xTaskNotifyGive(this->handle_task_update);
 }
 
 void WLDeparture::set_notification(TaskHandle_t task){

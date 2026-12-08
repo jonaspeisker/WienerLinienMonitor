@@ -2,6 +2,7 @@
 #define __CFG_H__
 
 #include <Preferences.h>
+#include <vector>
 
 #define TEXT_ROWS_PER_MONITOR 2
 
@@ -32,6 +33,17 @@
 #define INSTRUCTION_FONT_SIZE (4)
 #define SCROLLRATE (2)
 #define DELAY_SCROLL (1000)
+
+/**
+ * @brief Split a comma separated line filter (e.g. "S2, S3") into entries without spaces.
+ */
+std::vector<String> parse_line_filter(const String& value);
+
+/**
+ * @brief Check a line name against a parsed filter, spaces are ignored ("S 2" matches "S2").
+ * @return true if the filter is empty or contains the line.
+ */
+bool line_matches_filter(const std::vector<String>& filters, const String& line);
 
 enum EcoMode {
    NO_ECO = 0,

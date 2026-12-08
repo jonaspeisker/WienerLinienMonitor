@@ -1,326 +1,322 @@
+#include <time.h>
+
 #include "config.h"
 #include "network_manager.h"
 #include "oebb.h"
 #include "screen.h"
 
-void OEBBDeparture::handle_deserialisation_error(DeserializationError& error) {
-    switch (error.code())
-    {
-        case DeserializationError::Code::InvalidInput:
-            // Stream parsing fails
-            Serial.printf("JSON parsing error: %S\n", error.c_str());
-            break;
-        case DeserializationError::Code::NoMemory:
-            // Not enough memory to parse - restarting
-            Serial.println(F("Not enough memory to deserialise the json from OEBB API"));
-            delay(ERROR_RESET_DELAY);
-            if(this->is_connected()){
-                this->web_socket.disconnect();
+// Anything before this is an unsynchronised clock (2023-11-14)
+#define CLOCK_SYNCED_EPOCH 1700000000
+
+/**
+ * @brief Decode the HTML entities Scotty uses for non-ASCII characters (e.g. "M&#246;dling").
+ * Umlauts are transliterated like Screen::ConvertGermanToLatin, other non-ASCII characters are dropped.
+ */
+static String decode_html(const String& input) {
+    String output;
+    output.reserve(input.length());
+    for (int i = 0; i < input.length(); ++i) {
+        if (input[i] == '&') {
+            int semi = input.indexOf(';', i);
+            if (semi > i && semi - i <= 8) {
+                String entity = input.substring(i + 1, semi);
+                long cp = -1;
+                if (entity.startsWith("#x") || entity.startsWith("#X")) {
+                    cp = strtol(entity.c_str() + 2, nullptr, 16);
+                } else if (entity.startsWith("#")) {
+                    cp = entity.substring(1).toInt();
+                } else if (entity == "amp") {
+                    cp = '&';
+                } else if (entity == "quot") {
+                    cp = '"';
+                } else if (entity == "lt") {
+                    cp = '<';
+                } else if (entity == "gt") {
+                    cp = '>';
+                } else if (entity == "nbsp") {
+                    cp = ' ';
+                }
+                if (cp >= 0) {
+                    switch (cp) {
+                        case 0xE4: output += "ae"; break;
+                        case 0xC4: output += "AE"; break;
+                        case 0xF6: output += "oe"; break;
+                        case 0xD6: output += "OE"; break;
+                        case 0xFC: output += "ue"; break;
+                        case 0xDC: output += "UE"; break;
+                        case 0xDF: output += "ss"; break;
+                        case 0xA0: output += ' '; break;
+                        case 0x200B: break; // zero width space
+                        default:
+                            if (cp >= 32 && cp < 127) {
+                                output += (char)cp;
+                            }
+                            break;
+                    }
+                    i = semi;
+                    continue;
+                }
             }
-            ESP.restart();
-            break;
-            
-        default:
-            Serial.printf("JSON parsing error: %S\n", error.c_str());
-            break;
+        }
+        output += input[i];
     }
+    return output;
 }
 
-void OEBBDeparture::task_traffic(void *pvParameters) {
+/**
+ * @brief Remove spaces from a line name, Scotty returns "S 2" and "RJX 62".
+ */
+static String normalise_line(const char* line) {
+    String result(line ? line : "");
+    result.replace(" ", "");
+    return result;
+}
+
+/**
+ * @brief Convert Scotty's local date ("DD.MM.YYYY") and time ("HH:MM") to epoch seconds.
+ * Requires the Vienna timezone to be configured (see configTzTime in main.cpp).
+ */
+static time_t parse_local_time(const char* date, const char* time_of_day) {
+    struct tm t = {0};
+    if (!date || !time_of_day ||
+        sscanf(date, "%d.%d.%d", &t.tm_mday, &t.tm_mon, &t.tm_year) != 3 ||
+        sscanf(time_of_day, "%d:%d", &t.tm_hour, &t.tm_min) != 2) {
+        return 0;
+    }
+    t.tm_year -= 1900;
+    t.tm_mon -= 1;
+    t.tm_isdst = -1; // Let mktime figure out summer time
+    return mktime(&t);
+}
+
+void OEBBDeparture::task_update(void *pvParameters) {
     OEBBDeparture* instance = (OEBBDeparture*)pvParameters;
     NetworkManager& network = NetworkManager::getInstance();
-    while(true) {
-        if (instance->web_socket.isConnected()) {
-            // If connected, loop is lightweight (just keep-alive)
-            instance->web_socket.loop();
-        } else if (network.acquire() == pdTRUE) {
-            // If disconnected, loop() implies a heavy Reconnect Handshake!
-            instance->web_socket.loop();
-            network.release();
-        }
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-}
-
-void OEBBDeparture::event(WStype_t type, uint8_t * payload, size_t length) {
-    static JsonDocument filter;
-    if(filter["jsonrpc"].isNull()){
-        filter["jsonrpc"] = true;
-        filter["method"] = true;
-        filter["id"] = true;
-
-        JsonObject filter_data = filter["params"]["data"].to<JsonObject>();
-        filter_data["specialNotices"] = true;
-
-        JsonObject filter_departures = filter_data["departures"].add<JsonObject>();
-        filter_departures["destination"]["default"] = true;
-        filter_departures["expected"] = true;
-        filter_departures["flags"] = true;
-        filter_departures["line"] = true;
-        // filter_departures["prioritizedVias"] = true;
-        // filter_departures["remarks"] = true;
-        filter_departures["scheduled"] = true;
-        filter_departures["track"] = true;
-        // filter_departures["via"] = true;
-    }
-    NetworkManager& network = NetworkManager::getInstance();
-    if(type == WStype_TEXT){
-        if(network.acquire() == pdTRUE){
-            JsonDocument data;
-            DeserializationError error = deserializeJson(
-                data, payload, DeserializationOption::Filter(filter), DeserializationOption::NestingLimit(10)
-            );
-            if (error) {
-                handle_deserialisation_error(error);
-            } else if (data["method"].as<String>() == "update") {
-                // Send response to server
-                JsonDocument response;
-                response["jsonrpc"] = data["jsonrpc"];
-                response["result"] = JsonVariant();
-                response["id"] = data["id"];
-                response.shrinkToFit(); // Frees unused heap bytes before serialization
-                String tmp;
-                serializeJson(response, tmp);
-                this->web_socket.sendTXT(tmp);
-                if (xSemaphoreTake(this->internal_mutex, portMAX_DELAY) == pdTRUE) {
-                    this->monitors.clear();
-                    this->fill_monitors_from_json(data);
-                    this->monitors.shrink_to_fit();
-                    Serial.printf("Merged into %d monitors.\n", this->monitors.size());
-                    xSemaphoreGive(this->internal_mutex);
-                    // Notify data coordinator of data update
-                    xTaskNotifyGive(this->notification);
-                }
-            }
-            network.release();
-        }
-    } else if(type == WStype_CONNECTED){
-        Serial.println(F("[WS] Connected. Protocol Switched."));
-    } else if(type == WStype_DISCONNECTED){
-        if(payload){
-            Serial.printf("[WS] Disconnected: %s\n", payload);
-        } else {
-            Serial.println(F("[WS] Disconnected."));
-        }
-    } else if(type == WStype_ERROR){
-        Serial.printf("[WS] Error: %s\n", payload);
-    }
-}
-
-void OEBBDeparture::get_station() {
-    NetworkManager& network = NetworkManager::getInstance();
     Configuration& config = Configuration::getInstance();
-    const String& eva = config.get_eva();
-    int eva_length = eva.length();
-    char url[60] = URL_OEBB;
-    const int pos = strlen(url);
-    if(eva_length){
-        if (network.acquire() == pdTRUE) {
-            HTTPClient https;
-            for(int i = pos; i<pos+eva_length; i++){
-                url[i] = eva[i-pos];
-            }
-            url[pos+eva_length] = '\0';
-            Serial.printf("Fetching: %s\n", url);
 
-            https.begin(url);
-            https.addHeader("Accept", "application/json, text/plain, */*");
+    static JsonDocument filter;
+    if (filter["journey"].isNull()) {
+        filter["stationName"] = true;
+        JsonObject filter_journey = filter["journey"].add<JsonObject>();
+        filter_journey["ti"] = true;    // planned time
+        filter_journey["da"] = true;    // planned date
+        filter_journey["pr"] = true;    // line, e.g. "S 2"
+        filter_journey["st"] = true;    // destination
+        filter_journey["tr"] = true;    // track
+        filter_journey["rt"] = true;    // real-time: status, dlt (time), dld (date); false if none
+    }
 
-            int http_code = https.GET();
+    while (true) {
+        // Wait for the timer (or setup()) to request an update
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        const String& eva = config.get_eva();
+        if (!eva.length()) {
+            continue;
+        }
+        if (network.acquire() != pdTRUE) {
+            continue;
+        }
+        if (WiFi.status() != WL_CONNECTED) {
+            Serial.println(F("Couldn't fetch OEBB data - WiFi not connected."));
+            network.release();
+            continue;
+        }
+        String url = URL_OEBB;
+        url += "&productsFilter=" OEBB_PRODUCTS_FILTER;
+        url += "&maxJourneys=" + String(OEBB_MAX_JOURNEYS);
+        url += "&evaId=" + eva;
+        Serial.printf("Fetching: %s\n", url.c_str());
 
-            if (http_code == HTTP_CODE_OK) {
-                JsonDocument root;
-                DeserializationError error = deserializeJson(root, https.getStream());
-                if (error) {
-                    handle_deserialisation_error(error);
-                } else {
-                    if (!root["name"].isNull()){
-                        this->station_name = root["name"].as<String>();
-                    }
-                    if (!root["plc"].isNull()){
-                        this->station_id = root["plc"].as<String>();
-                    }
-                }
-                Serial.printf("Station %s: %s\n", this->station_name, this->station_id);                
-            } else {
-                Serial.printf("HTTP Code: %d\n", http_code);
-                // Currently the software causes a lot of heap fragmentation
-                // This causes the SSL connection to fail, because it needs a lot of continuous RAM 
-                // To fix this the original software defined a reboot interval
-                // If SSL fails, the connection will be refused
-                if (http_code == HTTPC_ERROR_CONNECTION_REFUSED){
-                    // We restart to reset the heap
+        HTTPClient https;
+        // Reuse the SSL client to avoid failures because of heap fragmentation
+        https.begin(instance->secure_client, url);
+        int http_code = https.GET();
+
+        if (http_code == HTTP_CODE_OK) {
+            // The response is JavaScript ("journeysObj = {...}"), parse from the first brace
+            String payload = https.getString();
+            int start = payload.indexOf('{');
+            JsonDocument root;
+            DeserializationError error = start < 0
+                ? DeserializationError(DeserializationError::InvalidInput)
+                : deserializeJson(
+                    root, payload.c_str() + start,
+                    DeserializationOption::Filter(filter), DeserializationOption::NestingLimit(10)
+                );
+            payload = String(); // Free the raw response before building the monitors
+            if (error) {
+                Serial.printf("OEBB JSON parsing error: %s\n", error.c_str());
+                if (error.code() == DeserializationError::Code::NoMemory) {
+                    Serial.println(F("Not enough memory to deserialise the json from OEBB API"));
+                    delay(ERROR_RESET_DELAY);
                     ESP.restart();
                 }
+            } else if (time(nullptr) < CLOCK_SYNCED_EPOCH) {
+                Serial.println(F("OEBB update skipped - clock not synchronised."));
+            } else if (xSemaphoreTake(instance->internal_mutex, portMAX_DELAY) == pdTRUE) {
+                instance->monitors.clear();
+                instance->fill_monitors_from_json(root);
+                instance->monitors.shrink_to_fit();
+                Serial.printf("Merged into %d OEBB monitors.\n", instance->monitors.size());
+                xSemaphoreGive(instance->internal_mutex);
+                // Notify data coordinator of data update
+                if (instance->notification != nullptr) {
+                    xTaskNotifyGive(instance->notification);
+                }
             }
-            https.end();
-            network.release();
+        } else {
+            Serial.printf("OEBB HTTP Code: %d\n", http_code);
+            // See WLDeparture: a refused SSL connection is caused by heap fragmentation, restart to reset the heap
+            if (http_code == HTTPC_ERROR_CONNECTION_REFUSED) {
+                ESP.restart();
+            }
         }
-    } else {
-        this->station_name.clear();
-        this->station_id.clear();
+        https.end();
+        network.release();
+    }
+}
+
+void OEBBDeparture::callback_timer_update(TimerHandle_t xTimer) {
+    OEBBDeparture* instance = (OEBBDeparture*)pvTimerGetTimerID(xTimer);
+    if (instance != nullptr && instance->handle_task_update != nullptr) {
+        xTaskNotifyGive(instance->handle_task_update);
     }
 }
 
 void OEBBDeparture::fill_monitors_from_json(JsonDocument& root) {
-    if (root["params"].isNull()) return;
     Configuration& config = Configuration::getInstance();
-    struct tm today;
-    if(!getLocalTime(&today)){
-        Serial.print("Couldn't get the correct time.");
+    const JsonArray journeys = root["journey"];
+    if (journeys.isNull()) {
+        // No departures in the requested window
+        return;
     }
-    time_t now = mktime(&today);
-    const JsonObject data = root["params"]["data"];
-    const JsonArray departures = data["departures"];
-    const JsonArray notices = data["specialNotices"];
-    String eva_filter = config.get_eva_filter();
-    std::vector<String> filters;
-    if(eva_filter.length()){
-        int pos = 0, end = eva_filter.indexOf(",", pos);
-        if(end == -1){
-            filters.push_back(eva_filter);
-        } else {
-            do {
-                filters.push_back(eva_filter.substring(pos, end));
-                pos = end+1;
-                end = eva_filter.indexOf(",", pos);
-            } while(end != -1);
-            //Add the last elment
-            filters.push_back(eva_filter.substring(pos));
-        }
+    const time_t now = time(nullptr);
+    String station_name = decode_html(root["stationName"].as<String>());
+    if (station_name.endsWith(" Bahnhof")) {
+        station_name.remove(station_name.length() - strlen(" Bahnhof"));
     }
 
-    if (!departures.isNull()) {
-        Serial.printf("Received %d monitor from OEBB API.\n", departures.size());
-        for (const auto& departure : departures) {
-            String line_name = departure["line"].as<String>();
-            bool filter_match = filters.empty();
-            for(String filter : filters){
-                if(filter == line_name) {
-                    filter_match = true;
-                    break;
-                }
-            }
-            if(!filter_match){
-                continue;
-            }
-            const JsonObject dst = departure["destination"];
-            // const JsonObject via = departure["via"];
-            // String via_txt = Screen::ConvertGermanToLatin(via["default"].as<String>());
-            // via_txt.replace("&#8203;", "");
-            String stop = this->station_name + ": Platform " + departure["track"].as<String>();
-            Monitor* monitor_p = findMonitor(this->monitors, line_name, stop);
+    const std::vector<String> filters = parse_line_filter(config.get_eva_filter());
+
+    Serial.printf("Received %d departures from OEBB API.\n", journeys.size());
+    for (JsonObject journey : journeys) {
+        String line_name = normalise_line(journey["pr"]);
+        if (!line_name.length()) {
+            continue;
+        }
+        if (!line_matches_filter(filters, line_name)) {
+            continue;
+        }
+
+        // rt is false without real-time data, otherwise holds the status and the expected time
+        JsonVariant rt = journey["rt"];
+        const char* status = rt["status"];
+        if (status && status[0]) {
+            // Cancelled ("Ausfall") or similar
+            continue;
+        }
+        const char* rt_time = rt["dlt"];
+        const char* rt_date = rt["dld"];
+        time_t departure;
+        if (rt_time && rt_time[0]) {
+            departure = parse_local_time((rt_date && rt_date[0]) ? rt_date : (const char*)journey["da"], rt_time);
+        } else {
+            departure = parse_local_time(journey["da"], journey["ti"]);
+        }
+        if (!departure) {
+            continue;
+        }
+        const int countdown = static_cast<int>(difftime(departure, now) / 60);
+        if (countdown < 0) {
+            // Already departed
+            continue;
+        }
+
+        String towards = decode_html(journey["st"].as<String>());
+        String track = journey["tr"] | "";
+        String stop = track.length() ? station_name + ": Platform " + track : station_name;
+
+        Vehicle vehicle;
+        vehicle.line = line_name;
+        vehicle.towards = towards;
+        vehicle.countdown = countdown;
+        vehicle.is_barrier_free = false;
+        vehicle.has_folding_ramp = false;
+        vehicle.is_cancelled = false;
+        vehicle.is_airport = towards.indexOf("Flughafen") >= 0;
+
+        Monitor* monitor_p = findMonitor(this->monitors, line_name, stop);
+        if (monitor_p) {
+            // Monitor with line name and stop already exists -> different towards
+            monitor_p->vehicles.push_back(vehicle);
+        } else {
             Monitor monitor;
             monitor.line = line_name;
             monitor.stop = stop;
-            monitor.towards = Screen::ConvertGermanToLatin(dst["default"].as<String>());
+            monitor.towards = towards;
             monitor.is_barrier_free = false;
-            // Add special notices
-            // struct TrafficInfo traffic_info;
-            // traffic_info.related_lines.push_back(line_name);
-            // traffic_info.description = info;
-            // if (monitor_p) {
-            //     monitor_p->traffic_info = traffic_info;
-            // } else {
-            //     monitor.traffic_info = traffic_info;
-            // }
-                    
-            Vehicle vehicle;
-            time_t scheduled;
-            if(!departure["expected"].isNull()) {
-                scheduled = departure["expected"].as<time_t>();
-            } else {
-                scheduled = departure["scheduled"].as<time_t>();
-            }
-            vehicle.countdown = static_cast<int>(difftime(scheduled, now) / 60);
-            vehicle.line = monitor.line;
-            vehicle.towards = monitor.towards;
-            vehicle.is_barrier_free = monitor.is_barrier_free;
-            vehicle.has_folding_ramp = false;
-            vehicle.is_cancelled = false;
-            vehicle.is_airport = false;
-            JsonArray flags = departure["flags"];
-            for(JsonVariant flag : flags){
-                String f = flag.as<String>();
-                if(f == "CANCELED") {
-                    vehicle.is_cancelled = true;
-                } else if(f == "AIRPORT") {
-                    // ToDo add Airplane symbol to screen
-                    vehicle.is_airport = true;
-                }
-            }
-            if(vehicle.is_cancelled){
-                continue;
-            }
-            if (monitor_p) {
-                //Monitor with line name already exists -> different towards
-                monitor_p->vehicles.push_back(vehicle);
-            } else {
-                monitor.vehicles.push_back(vehicle);
-            }
-            if (!monitor_p) {
-                // New monitor with linename and stop
-                this->monitors.push_back(monitor);
-            }
+            monitor.vehicles.push_back(vehicle);
+            this->monitors.push_back(monitor);
         }
-        for (auto& m: this->monitors) {
-            // sort vehicles by arriving time
-            std::sort(
-                m.vehicles.begin(), m.vehicles.end(),
-                [](const Vehicle& a, const Vehicle& b) {
-                        return a.countdown < b.countdown;
-                }
-            );
-        }
+    }
+    for (auto& m : this->monitors) {
+        // sort vehicles by departure time
+        std::sort(
+            m.vehicles.begin(), m.vehicles.end(),
+            [](const Vehicle& a, const Vehicle& b) {
+                return a.countdown < b.countdown;
+            }
+        );
     }
 }
 
-OEBBDeparture::OEBBDeparture() : internal_mutex(nullptr), handle_task_traffic(nullptr), notification(nullptr) {
+OEBBDeparture::OEBBDeparture() : internal_mutex(nullptr), handle_timer_update(nullptr), handle_task_update(nullptr), notification(nullptr) {
     this->internal_mutex = xSemaphoreCreateMutex();
+    this->secure_client.setInsecure();
 }
 
 void OEBBDeparture::setup() {
-    this->get_station();
-    if (this->station_id.length() > 0){
-        this->close();// If it was setup already, close the existing departure board
-        String loader_url = "/abfahrtankunft/webdisplay/web_client/ws/?stationId=" + this->station_id + "&contentType=departure&staticLayout=true&page=1&offset=0&ignoreIncident=false&expandAll=false";
-        this->web_socket.beginSSL("meine.oebb.at", 443, loader_url, "", "");
-        this->web_socket.setExtraHeaders("Origin: https://meine.oebb.at");
-        this->web_socket.onEvent([this](WStype_t type, uint8_t * payload, size_t length) {
-            this->event(type, payload, length);
-        });
-        this->web_socket.setReconnectInterval(5000);
-        if(this->handle_task_traffic == nullptr){
-            BaseType_t status = xTaskCreatePinnedToCore(this->task_traffic, "WS_Task", 1024 * 24, this, 1, &handle_task_traffic, APP_CPU_NUM);
-            if(status != pdTRUE){
-                Serial.printf("Could not create update task for OEBB: %d\n", status);
-            }
-        } else {
-            vTaskResume(this->handle_task_traffic);
+    if (this->handle_task_update == nullptr) {
+        BaseType_t status = xTaskCreatePinnedToCore(
+            &task_update,
+            "task_update_oebb",
+            1024 * 24,
+            this,
+            2,
+            &handle_task_update,
+            APP_CPU_NUM
+        );
+        if (status != pdTRUE) {
+            Serial.printf("Could not create update task for OEBB: %d\n", status);
+            this->handle_task_update = nullptr;
+            return;
         }
-    } else {
-        Serial.println(F("Setup of OEBB departure board failed."));
     }
+    if (this->handle_timer_update == nullptr) {
+        this->handle_timer_update = xTimerCreate(
+            "timer_update_oebb",
+            pdMS_TO_TICKS(DATA_UPDATE_DELAY),
+            pdTRUE,
+            (void*)this,
+            &callback_timer_update
+        );
+        if (this->handle_timer_update != nullptr) {
+            xTimerStart(this->handle_timer_update, 0);
+        }
+    }
+    // Clear data of a previous station and update immediately (e.g. after a changed EVA)
+    if (xSemaphoreTake(this->internal_mutex, portMAX_DELAY) == pdTRUE) {
+        this->monitors.clear();
+        xSemaphoreGive(this->internal_mutex);
+    }
+    xTaskNotifyGive(this->handle_task_update);
 }
 
-void OEBBDeparture::close() {
-    if (this->web_socket.isConnected()) {
-        this->web_socket.disconnect();
-    }
-    if(this->handle_task_traffic != nullptr){
-        vTaskSuspend(this->handle_task_traffic);
-    }
-}
-
-bool OEBBDeparture::is_connected() {
-    return this->web_socket.isConnected();
-}
-
-void OEBBDeparture::set_notification(TaskHandle_t task){
+void OEBBDeparture::set_notification(TaskHandle_t task) {
     this->notification = task;
 }
 
-void OEBBDeparture::get_latest_snapshot(std::vector<Monitor>& data){
+void OEBBDeparture::get_latest_snapshot(std::vector<Monitor>& data) {
     data.clear();
     // Lock briefly just to copy the internal vector
     if (xSemaphoreTake(this->internal_mutex, portMAX_DELAY) == pdTRUE) {

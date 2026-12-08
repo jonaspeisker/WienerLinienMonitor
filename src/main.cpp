@@ -29,6 +29,7 @@ void action_reconfigure();
 
 void activate_eco_mode();
 void deactivate_eco_mode();
+void on_reconfigured();
 
 /* Global Variables */
 ButtonTaskConfig button_1_cfg;
@@ -192,14 +193,19 @@ void action_unused(){
     //Unused action
 }
 
+/* Config Portal Callback */
+
+void on_reconfigured() {
+    // RBL/EVA or filters may have changed: clear old data and fetch now
+    wl_departure.setup();
+    oebb_departure.setup();
+}
+
 /* Eco Mode State Transitions Functions */
 
 void activate_eco_mode() {
     PowerManager& pm = PowerManager::getInstance();
     Configuration& config = Configuration::getInstance();
-    if (config.get_eco_mode() == ECO_HEAVY && oebb_departure.is_connected()){
-        oebb_departure.close();
-    }
     pm.eco_mode_on();
     config.set_eco_mode_state(ECO_ON);
 }
@@ -209,10 +215,6 @@ void deactivate_eco_mode() {
     Configuration& config = Configuration::getInstance();
     pm.eco_mode_off();
     config.set_eco_mode_state(ECO_OFF);
-    if (config.get_eco_mode() == ECO_HEAVY && !oebb_departure.is_connected()){
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        oebb_departure.setup();
-    }
 }
 
 /**
@@ -276,13 +278,15 @@ void setup() {
 
     // Enter Power Manager Setup (Configure WiFi, RBL, EVA, etc.)
     pm.setup();
+    pm.set_reconfigure_callback(&on_reconfigured);
 
     //Sync with a time server
     TFT_eSPI& tft = pm.get_tft();
     tft.setCursor(0, 0, INSTRUCTION_FONT_SIZE);
     tft.setTextColor(COLOR_TEXT_YELLOW, COLOR_BG);
     tft.println(F("\n\n\nTime Synchronisation..."));
-    configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+    // Vienna local time incl. summer time, ÖBB departure times are local
+    configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.nist.gov");
     Serial.println(F("Waiting for NTP time sync..."));
     struct tm timeinfo;
     if (!getLocalTime(&timeinfo)) {
@@ -305,10 +309,8 @@ void setup() {
     }
     // Setup is finished, setup WienerLinien Timer
     wl_departure.setup();
-    // Requires Internet to fetch station ID
-    if(!pm.is_eco_active()){
-        oebb_departure.setup();
-    }
+    // Like WL independent of eco mode, fetches are skipped while WiFi is off
+    oebb_departure.setup();
 
     // Configure User Buttons
     button_1_cfg.config = &config;
