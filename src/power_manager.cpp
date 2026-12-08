@@ -36,8 +36,8 @@ void PowerManager::configure_wifi_manager() {
     static String val_filter_eva    = config.get_eva_filter();
 
     static WiFiManagerParameter param_eco(PARAM_ID_ECO, prompt_eco.c_str(), String(config.get_eco_mode()).c_str(), 2);
-    static WiFiManagerParameter param_rbl(PARAM_ID_RBL, prompt_rbl.c_str(), config.get_rbl().c_str(), 64);
-    static WiFiManagerParameter param_eva(PARAM_ID_EVA, prompt_eva.c_str(), config.get_eva().c_str(), 64);
+    static WiFiManagerParameter param_rbl(PARAM_ID_RBL, prompt_rbl.c_str(), config.get_rbl().c_str(), 128);
+    static WiFiManagerParameter param_eva(PARAM_ID_EVA, prompt_eva.c_str(), config.get_eva().c_str(), 128);
     static WiFiManagerParameter param_count(
         PARAM_ID_COUNT,
         prompt_count.c_str(),

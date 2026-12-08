@@ -26,6 +26,8 @@ Each monitor now displays the name of the stop and if the vehicle is accessible 
 
 Enter an EVA number to track trainstation from the ÖBB!
 
+To hide departures you cannot catch anymore, add a minimum countdown in minutes in brackets after an RBL or EVA, e.g. `1718(2),4202` for the RBL or `810027(5)` for the EVA. Departures from 1718 that are less than 2 minutes away are then not shown. Stops without brackets show all departures.
+
 ## Dimming Button
 Short pressing on the Dimming Button (right of the USB port) will dim the screen.
 
@@ -50,9 +52,6 @@ Three modes were added and each mode progressively adds more power savings:
 
 ## Feature to implement
 
-- set minimum departure countdown by station to avoid showing departures that you cannot catch anymore
-  - Nothing drops departures below a threshold. The only countdown handling is in src/traffic.cpp:307, which shows a blinking icon instead of a number when a departure is ≤0 min away.
-  - To build on: the existing line filter (RBL_FILTER/EVA_FILTER) shows how to add a new setting end to end: a value saved in config.cpp, a field in the setup page (power_manager.cpp:47), and a check in the parsers. A "min countdown per RBL" setting could follow the same pattern and drop vehicles in wiener_linien.cpp and oebb.cpp before they're stored.
 - filter OEBB departures by direction
   - The EVA filter (src/oebb.cpp:176-206) only compares the line name (departure["line"], e.g. S7) and never looks at the destination.
   - To build on: each departure's destination (dst["default"]) and track are already parsed. Departures are also grouped into one monitor per line and platform ("<Station>: Platform <track>"), and the platform often matches the direction. A filter on destination or track would only need a few extra lines in that loop.

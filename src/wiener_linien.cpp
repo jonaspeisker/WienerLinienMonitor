@@ -27,6 +27,7 @@ void WLDeparture::task_update(void * pvParameters) {
 
         JsonObject filter_monitors = filter_data["monitors"].add<JsonObject>();
         filter_monitors["locationStop"]["properties"]["title"] = true;
+        filter_monitors["locationStop"]["properties"]["attributes"]["rbl"] = true;
 
         JsonObject filter_lines = filter_monitors["lines"].add<JsonObject>();
         filter_lines["name"] = true;
@@ -60,7 +61,8 @@ void WLDeparture::task_update(void * pvParameters) {
                 network.release();
                 continue;
             }
-            const String& rbl = config.get_rbl();
+            // Strip the minimum countdowns, e.g. "1718(2),1234" -> "1718,1234"
+            const String rbl = stop_ids(parse_stop_list(config.get_rbl()));
             if(!rbl.length()){
                 Serial.println(F("Couldn't fetch data - no RBL specified."));
                 network.release();
@@ -157,10 +159,12 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
     Serial.printf("Received %d monitors from WienerLinien API.\n", json_monitors.size());
     if (!json_monitors.isNull()) {
         const std::vector<String> filters = parse_line_filter(config.get_rbl_filter());
+        const std::vector<StopEntry> stops = parse_stop_list(config.get_rbl());
         for (const auto& json_monitor : json_monitors) {
             const JsonArray json_lines = json_monitor["lines"];
             const JsonObject json_stop = json_monitor["locationStop"]["properties"];
             String stop_name = Screen::ConvertGermanToLatin(json_stop["title"].as<String>());
+            const int min_countdown = stop_min_countdown(stops, json_stop["attributes"]["rbl"].as<String>());
             for (const auto& json_line : json_lines) {
                 String line_name = json_line["name"].as<String>();
                 if(!line_matches_filter(filters, line_name)){
@@ -195,6 +199,10 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
                             vehicle.is_cancelled = false;
                             vehicle.is_airport = false;
                             vehicle.countdown = departureTime["countdown"].as<int>();
+                            if (vehicle.countdown < min_countdown) {
+                                // Too close to still be caught from this stop
+                                continue;
+                            }
                             const JsonObject json_vehicle = departure["vehicle"];
                             if (!json_vehicle.isNull()) {
                                 vehicle.line = json_vehicle["name"].as<String>();
@@ -226,8 +234,8 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
                         );
                     }
                 }
-                if (!monitor_p) {
-                    // New monitor with linename and stop
+                if (!monitor_p && !monitor.vehicles.empty()) {
+                    // New monitor with linename and stop (skipped if all departures were filtered)
                     this->monitors.push_back(monitor);
                 }
             }

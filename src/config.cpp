@@ -32,6 +32,48 @@ bool line_matches_filter(const std::vector<String>& filters, const String& line)
     return false;
 }
 
+std::vector<StopEntry> parse_stop_list(const String& value) {
+    std::vector<StopEntry> stops;
+    for (const String& entry : parse_line_filter(value)) {
+        StopEntry stop;
+        stop.min_countdown = 0;
+        int open = entry.indexOf('(');
+        if (open == -1) {
+            stop.id = entry;
+        } else {
+            stop.id = entry.substring(0, open);
+            int close = entry.indexOf(')', open);
+            String minutes = close == -1 ? entry.substring(open + 1) : entry.substring(open + 1, close);
+            long parsed = minutes.toInt();
+            stop.min_countdown = parsed > 0 ? static_cast<int>(parsed) : 0;
+        }
+        if (stop.id.length()) {
+            stops.push_back(stop);
+        }
+    }
+    return stops;
+}
+
+String stop_ids(const std::vector<StopEntry>& stops) {
+    String ids;
+    for (const StopEntry& stop : stops) {
+        if (ids.length()) {
+            ids += ',';
+        }
+        ids += stop.id;
+    }
+    return ids;
+}
+
+int stop_min_countdown(const std::vector<StopEntry>& stops, const String& id) {
+    for (const StopEntry& stop : stops) {
+        if (stop.id == id) {
+            return stop.min_countdown;
+        }
+    }
+    return 0;
+}
+
 Configuration::Configuration() : ram_eco_mode(ECO_LIGHT), ram_eco_state(ECO_OFF), ram_brightness(100.0) {}
 
 Configuration& Configuration::getInstance() {

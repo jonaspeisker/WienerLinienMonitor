@@ -109,7 +109,9 @@ void OEBBDeparture::task_update(void *pvParameters) {
     while (true) {
         // Wait for the timer (or setup()) to request an update
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        const String& eva = config.get_eva();
+        // Only one EVA is supported, strip the minimum countdown, e.g. "810027(5)" -> "810027"
+        const std::vector<StopEntry> stops = parse_stop_list(config.get_eva());
+        const String eva = stops.empty() ? String() : stops[0].id;
         if (!eva.length()) {
             continue;
         }
@@ -197,6 +199,8 @@ void OEBBDeparture::fill_monitors_from_json(JsonDocument& root) {
     }
 
     const std::vector<String> filters = parse_line_filter(config.get_eva_filter());
+    const std::vector<StopEntry> stops = parse_stop_list(config.get_eva());
+    const int min_countdown = stops.empty() ? 0 : stops[0].min_countdown;
 
     Serial.printf("Received %d departures from OEBB API.\n", journeys.size());
     for (JsonObject journey : journeys) {
@@ -227,8 +231,8 @@ void OEBBDeparture::fill_monitors_from_json(JsonDocument& root) {
             continue;
         }
         const int countdown = static_cast<int>(difftime(departure, now) / 60);
-        if (countdown < 0) {
-            // Already departed
+        if (countdown < min_countdown) {
+            // Already departed or too close to still be caught (min_countdown is never negative)
             continue;
         }
 

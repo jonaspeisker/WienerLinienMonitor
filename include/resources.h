@@ -17,12 +17,15 @@ private:
    "Wiener Linien RBL:"
     "<br>Find your RBL on <a href='https://till.mabe.at/rbl/' target='_blank' title='RBL Search'>https://till.mabe.at/rbl/</a>. Multiple RBLs can be combined by comma-separating them:"
     "<br>Example Single: \"49\""
-    "<br>Example Multiple: \"1354,4202\".<br><br><b>RBL:</b>";
+    "<br>Example Multiple: \"1354,4202\"."
+    "<br>Optionally hide departures you cannot catch anymore by adding the minimum minutes in brackets:"
+    "<br>Example: \"1354(2),4202\" only shows departures from 1354 that are at least 2 min away.<br><br><b>RBL:</b>";
 
     const static constexpr char* EVAPrompt =
     "OEBB EVA:"
     "<br>Find your EVA/IBNR on <a href='https://www.michaeldittrich.de/ibnr/online.php' target='_blank' title='EVA/IBNR Search'>https://www.michaeldittrich.de/ibnr/online.php</a>."
     "<br>Example: \"810027\""
+    "<br>Optionally add the minimum minutes in brackets: \"810027(5)\" only shows departures at least 5 min away."
     "<br><br><b>EVA:</b>";
 
    /**

@@ -45,6 +45,30 @@ std::vector<String> parse_line_filter(const String& value);
  */
 bool line_matches_filter(const std::vector<String>& filters, const String& line);
 
+/**
+ * @brief A configured stop (RBL or EVA) with an optional minimum departure countdown.
+ */
+struct StopEntry {
+    String id;
+    int min_countdown; // Departures leaving in fewer minutes are hidden, 0 if not given
+};
+
+/**
+ * @brief Parse a comma separated stop list with optional minimum countdowns, e.g. "1718(2), 1234".
+ */
+std::vector<StopEntry> parse_stop_list(const String& value);
+
+/**
+ * @brief Join the ids of a stop list without the minimum countdowns, e.g. "1718,1234".
+ */
+String stop_ids(const std::vector<StopEntry>& stops);
+
+/**
+ * @brief Get the minimum countdown of a stop.
+ * @return The configured minimum, 0 if the stop is unknown or has none.
+ */
+int stop_min_countdown(const std::vector<StopEntry>& stops, const String& id);
+
 enum EcoMode {
    NO_ECO = 0,
    ECO_LIGHT,  // display OFF
