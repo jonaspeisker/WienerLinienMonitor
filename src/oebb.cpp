@@ -223,7 +223,8 @@ void OEBBDeparture::fill_monitors_from_json(JsonDocument& root) {
 
         String towards = decode_html(journey["st"].as<String>());
         String track = journey["tr"] | "";
-        String stop = track.length() ? station_name + ": Platform " + track : station_name;
+        // Shown below the destination in the detailed layout, the station itself is known
+        String stop = track.length() ? "Gleis " + track : station_name;
 
         Vehicle vehicle;
         vehicle.line = line_name;

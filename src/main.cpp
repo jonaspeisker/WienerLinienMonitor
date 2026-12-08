@@ -174,12 +174,8 @@ void action_eco_mode(unsigned long time_pressed){
 
 void action_switch_layout(){
     Configuration& config = Configuration::getInstance();
-    int num_lines = config.get_number_lines();
-    if (num_lines == LIMIT_MAX_NUMBER_LINES) {
-        config.set_number_lines(LIMIT_MIN_NUMBER_LINES);
-    } else {
-        config.set_number_lines(num_lines + 1);
-    }
+    const int next = (static_cast<int>(config.get_layout()) + 1) % LAYOUT_COUNT;
+    config.set_layout(static_cast<Layout>(next));
 }
 
 void action_reconfigure(){

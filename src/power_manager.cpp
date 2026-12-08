@@ -26,8 +26,8 @@ void PowerManager::configure_wifi_manager() {
     static String prompt_eva = StringDatabase::GetEVAPrompt();
     static String val_eva    = config.get_eva();
     
-    static String prompt_count = StringDatabase::GetLineCountPrompt(LIMIT_MIN_NUMBER_LINES, LIMIT_MAX_NUMBER_LINES, DEFAULT_NUMBER_LINES);
-    static String val_count    = String(config.get_number_lines());
+    static String prompt_icons = StringDatabase::GetIconsPrompt();
+    static String val_icons    = config.get_show_icons() ? "1" : "0";
     
     static String prompt_filter_rbl = StringDatabase::GetRBLFilterPrompt();
     static String val_filter_rbl    = config.get_rbl_filter();
@@ -38,12 +38,7 @@ void PowerManager::configure_wifi_manager() {
     static WiFiManagerParameter param_eco(PARAM_ID_ECO, prompt_eco.c_str(), String(config.get_eco_mode()).c_str(), 2);
     static WiFiManagerParameter param_rbl(PARAM_ID_RBL, prompt_rbl.c_str(), config.get_rbl().c_str(), 128);
     static WiFiManagerParameter param_eva(PARAM_ID_EVA, prompt_eva.c_str(), config.get_eva().c_str(), 128);
-    static WiFiManagerParameter param_count(
-        PARAM_ID_COUNT,
-        prompt_count.c_str(),
-        String(config.get_number_lines()).c_str(),
-        64
-    );
+    static WiFiManagerParameter param_icons(PARAM_ID_ICONS, prompt_icons.c_str(), val_icons.c_str(), 2);
     static WiFiManagerParameter param_filter_rbl(PARAM_ID_FILTER_RBL, prompt_filter_rbl.c_str(), config.get_rbl_filter().c_str(), 64);
     static WiFiManagerParameter param_filter_eva(PARAM_ID_FILTER_EVA, prompt_filter_eva.c_str(), config.get_eva_filter().c_str(), 64);
     static WiFiManagerParameter html_hline("<hr>");
@@ -57,7 +52,7 @@ void PowerManager::configure_wifi_manager() {
     wifi_manager.addParameter(&param_eva);
     wifi_manager.addParameter(&param_filter_eva);
     wifi_manager.addParameter(&html_hline);
-    wifi_manager.addParameter(&param_count);
+    wifi_manager.addParameter(&param_icons);
 }
 
 void PowerManager::save_wfi_manager_parameters(WiFiManager& wifi_manager){
@@ -76,8 +71,8 @@ void PowerManager::save_wfi_manager_parameters(WiFiManager& wifi_manager){
             config.set_rbl_filter(parameter.getValue());
         } else if (id == PARAM_ID_FILTER_EVA){
             config.set_eva_filter(parameter.getValue());
-        } else if (id == PARAM_ID_COUNT){
-            config.set_number_lines(String(parameter.getValue()).toInt());
+        } else if (id == PARAM_ID_ICONS){
+            config.set_show_icons(String(parameter.getValue()).toInt() == 1);
         }
     }
 }

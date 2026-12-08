@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "colors.h"
 #include "config.h"
 #include "power_manager.h"
@@ -6,7 +8,8 @@
 Screen& Screen::getInstance(){
     PowerManager& pm = PowerManager::getInstance();
     Configuration& config = Configuration::getInstance();
-    static Screen instance(pm.get_tft(), config.get_number_lines());
+    const Layout layout = config.get_layout();
+    static Screen instance(pm.get_tft(), layout_rows(layout), layout_text_lines(layout));
     return instance;
 }
 
@@ -86,16 +89,17 @@ const uint8_t wheelchair_line_bitmap[] PROGMEM = {
     0x1f, 0xff, 0xf8, // ...##################...
 };
 
-Screen::Screen(TFT_eSPI& tft, int cnt_rows)
+Screen::Screen(TFT_eSPI& tft, int cnt_rows, int cnt_text_lines)
 : _tft(tft),
   px_max_width_name_text(0),
   px_max_width_countdown_text(0),
   px_separate_line_height(3),
   px_margin_lines(2),
-  number_text_lines(TEXT_ROWS_PER_MONITOR),
+  cnt_rows(0),
+  number_text_lines(0),
   px_margin(8),
   px_min_text_sprite(std::numeric_limits<int>::max()) {
-    SetRowCount(cnt_rows);
+    SetLayout(cnt_rows, cnt_text_lines);
     this->internal_mutex = xSemaphoreCreateMutex();
 }
 
@@ -109,20 +113,26 @@ void Screen::release() {
     }
 }
 
-void Screen::SetRowCount(int num_rows){
-    if (cnt_rows != num_rows){
+void Screen::SetLayout(int num_rows, int num_text_lines){
+    if (cnt_rows != num_rows || number_text_lines != num_text_lines){
         clear();
         cnt_rows = num_rows;
-        vec_scrolls_coords.resize(cnt_rows, std::vector<int>(number_text_lines, 0));
-        vec_init_scrolls_coords.resize(cnt_rows, std::vector<bool>(number_text_lines, false));
-        scroll_states.resize(cnt_rows, std::vector<ScrollState>(number_text_lines, ScrollState::WAIT_BEFORE));
-        scroll_timestamps.resize(cnt_rows, std::vector<uint32_t>(number_text_lines, 0));
+        number_text_lines = num_text_lines;
+        // Columns are measured again, SetMaxCountdownTextWidth_px only grows
+        px_max_width_name_text = 0;
+        px_max_width_countdown_text = 0;
+        // Rows move to new positions, so every row starts over
+        vec_scrolls_coords.assign(cnt_rows, std::vector<int>(number_text_lines, 0));
+        vec_init_scrolls_coords.assign(cnt_rows, std::vector<bool>(number_text_lines, false));
+        scroll_states.assign(cnt_rows, std::vector<ScrollState>(number_text_lines, ScrollState::WAIT_BEFORE));
+        scroll_timestamps.assign(cnt_rows, std::vector<uint32_t>(number_text_lines, 0));
+        last_middle_text.assign(cnt_rows, String());
     }
 }
 
 void Screen::SetRows(const std::vector<ScreenEntity>& vec_screen_entity) {
     // Calculate the sizes before rendering and take the max of each row
-    const GFXfont* p_font = &FreeSansBold24pt8b;
+    const GFXfont* p_font = &FreeSansBold12pt8b;
     std::vector<int> sizes_name;
     std::vector<int> sizes_countdown;
     for (size_t i = 0; i < vec_screen_entity.size(); ++i) {
@@ -151,8 +161,8 @@ void Screen::DrawRow(const ScreenEntity& monitor, int idx_row) {
     if (idx_row > cnt_rows - 1) {
         return;
     }
-    const GFXfont* p_font = &FreeSansBold24pt8b;
-    // Draw Text;
+    // All texts use the same font, the countdown is on the row's last text line
+    const GFXfont* p_font = &FreeSansBold12pt8b;
     DrawName(monitor.right_txt, idx_row, p_font);
     DrawCountdown(monitor.left_txt, idx_row, p_font);
     DrawMiddleText(monitor.lines, monitor.is_barrier_free, monitor.has_folding_ramp, monitor.is_airport, idx_row);
@@ -285,12 +295,25 @@ void Screen::DrawCountdown(const String& countdown, int idx_row, const GFXfont* 
 
     int px_dx_countdown_margin = _tft.width() - px_font_width - px_margin;
 
-    DrawTextOnSprite(countdown, idx_row, px_dx_countdown_margin, 0, pFont, GetMaxCountdownTextWidth_px());
+    DrawTextOnSprite(countdown, px_dx_countdown_margin, CountdownY_px(idx_row, pFont), pFont, GetMaxCountdownTextWidth_px());
 }
 
 void Screen::DrawName(const String& name, int row, const GFXfont* pFont) const {
-    int dxNameMargin_px = px_margin;
-    DrawTextOnSprite(name, row, dxNameMargin_px, 0, pFont, GetMaxNameTextWidth_px());
+    // On the same line as the destination (first text line), not centered in the row
+    const int px_width = GetMaxNameTextWidth_px();
+    const int px_height_font = CalculatefontHeight_px(pFont);
+    if (px_width <= 0 || px_height_font <= 0) {
+        return;
+    }
+    // The sprite spans the whole column, so a shorter name leaves nothing of the previous one
+    TFT_eSprite sprite(&_tft);
+    sprite.createSprite(px_width, px_height_font);
+    sprite.fillSprite(COLOR_BG);
+    sprite.setTextColor(COLOR_TEXT_YELLOW);
+    sprite.setFreeFont(pFont);
+    sprite.drawString(name, 0, 0);
+    sprite.pushSprite(px_margin, TextLineY_px(row, 0));
+    sprite.deleteSprite();
 }
 
 void Screen::DrawMiddleText(const std::vector<String>& vec_text_lines, bool is_barrier_free, bool has_folding_ramp, bool is_airport, int idx_row) {
@@ -301,6 +324,21 @@ void Screen::DrawMiddleText(const std::vector<String>& vec_text_lines, bool is_b
     auto& is_init_cords = vec_init_scrolls_coords[idx_row];
     auto& vec_scroll_state = scroll_states[idx_row];
     auto& vec_scroll_ts = scroll_timestamps[idx_row];
+
+    // Restart scrolling when the row shows another text (new page or new data)
+    String text_key;
+    for (const String& text_line : vec_text_lines) {
+        text_key += text_line;
+        text_key += '\n';
+    }
+    if (text_key != last_middle_text[idx_row]) {
+        last_middle_text[idx_row] = text_key;
+        std::fill(vec_scroll_cord.begin(), vec_scroll_cord.end(), 0);
+        std::fill(is_init_cords.begin(), is_init_cords.end(), false);
+        std::fill(vec_scroll_state.begin(), vec_scroll_state.end(), ScrollState::WAIT_BEFORE);
+        std::fill(vec_scroll_ts.begin(), vec_scroll_ts.end(), 0);
+    }
+
     int px_width_countdown = GetMaxCountdownTextWidth_px();
     int px_width_stopcode = GetMaxNameTextWidth_px();
     int px_height_font = CalculatefontHeight_px(p_font);
@@ -326,8 +364,6 @@ void Screen::DrawMiddleText(const std::vector<String>& vec_text_lines, bool is_b
         bool draw_wheelchair = i == 0 && is_barrier_free;
         bool draw_airplane = i == 0 && is_airport;
         uint32_t now = millis();
-        int px_height_full = static_cast<double>(_tft.height() / cnt_rows);
-        int dy = CalculateLineDistance_px(px_height_full, px_margin_lines, px_height_font, number_text_lines, i);
         int px_full_text = CalculateFontWidth_px(p_font, vec_text_lines[i].c_str());
         int px_full_string = px_full_text;
         if (draw_wheelchair){
@@ -416,17 +452,15 @@ void Screen::DrawMiddleText(const std::vector<String>& vec_text_lines, bool is_b
 
         // Push sprite to display
         int x_cord = px_margin + px_margin + px_width_stopcode;
-        int y_cord = dy + ((_tft.height() / cnt_rows) * idx_row);
+        int y_cord = TextLineY_px(idx_row, i);
         sprite.pushSprite(x_cord, y_cord);
     }
     sprite.deleteSprite();
 }
 
-void Screen::DrawTextOnSprite(const String& text, int idx_row, int x, int y, const GFXfont* p_font, int px_max_width) const {
+void Screen::DrawTextOnSprite(const String& text, int x, int y, const GFXfont* p_font, int px_max_width) const {
     const int px_width_sprite = CalculateFontWidth_px(p_font, text);
     const int px_height_font = CalculatefontHeight_px(p_font);
-    const int px_height_full = _tft.height() / cnt_rows;
-    const int dy = CalculateLineDistance_px(px_height_full, 0, px_height_font, 1, 0);
 
     TFT_eSprite sprite(&_tft);
     TFT_eSprite bg_left_sprite(&_tft);
@@ -479,7 +513,7 @@ void Screen::DrawTextOnSprite(const String& text, int idx_row, int x, int y, con
     bg_left_sprite.createSprite(px_max_width - px_width_sprite, px_height_font);
     bg_left_sprite.fillSprite(color_left);
     int bg_left_x_cord = x - (px_max_width - px_width_sprite);
-    int bg_left_y_cord = y + dy + (px_height_full * idx_row);
+    int bg_left_y_cord = y;
     bg_left_sprite.pushSprite(bg_left_x_cord, bg_left_y_cord);
     bg_left_sprite.deleteSprite();
 
@@ -488,7 +522,7 @@ void Screen::DrawTextOnSprite(const String& text, int idx_row, int x, int y, con
     const int bg_right_width = px_max_width - px_width_sprite;
     bg_right_sprite.createSprite(bg_right_width, px_height_font);
     bg_right_sprite.fillSprite(color_right);
-    bg_right_sprite.pushSprite(bg_right_x, y + dy + (px_height_full * idx_row));
+    bg_right_sprite.pushSprite(bg_right_x, y);
     bg_right_sprite.deleteSprite();
     //}
 
@@ -498,7 +532,7 @@ void Screen::DrawTextOnSprite(const String& text, int idx_row, int x, int y, con
             sprite.setTextColor(COLOR_TEXT_YELLOW);
             sprite.setFreeFont(p_font);
             sprite.drawString(text, 0, 0);*/
-    sprite.pushSprite(x, y + dy + (px_height_full * idx_row));
+    sprite.pushSprite(x, y);
     sprite.deleteSprite();
 }
 
@@ -509,8 +543,7 @@ void Screen::drawLines() const {
     lines_separator.createSprite(_tft.width(), px_separate_line_height);
 
     for (int i = 1; i < cnt_rows; ++i) {
-        int px_height_and_sprite = (_tft.height() - (px_separate_line_height * i));
-        int y_cord = px_height_and_sprite / cnt_rows * i;
+        int y_cord = SeparatorY_px(i);
         // Clear the sprite and draw a horizontal line
         lines_separator.fillSprite(TFT_BLACK);
         lines_separator.drawFastHLine(0, 0, _tft.width(), TFT_BLACK);
@@ -544,24 +577,55 @@ int Screen::GetMaxNameTextWidth_px() const {
     return px_max_width_name_text;
 }
 
-int Screen::CalculateLineDistance_px(double bodyLength, double segmentMargin, double segmentLength, int segmentCount, int n) const {
-    // Calculate the length occupied by segments
-    double segmentsLength = segmentCount * segmentLength;
+// Vertical layout: the rows divide the screen height evenly. In each row the text block, from the top of
+// the first line's capitals to the baseline of its last line, is centered. Descenders are left out of the
+// centering because most text has none, so the space above the first and below the last row looks equal.
+int Screen::TextBlockHeight_px() const {
+    const GFXfont* p_font = &FreeSansBold12pt8b;
+    const int px_line_pitch = CalculatefontHeight_px(p_font) + px_margin_lines;
+    return (number_text_lines - 1) * px_line_pitch + CalculateFontAscent_px(p_font);
+}
 
-    // Calculate the length occupied by margins
-    double marginsLength = (segmentCount - 1) * segmentMargin;
+int Screen::TextLineY_px(int idx_row, int idx_line) const {
+    const GFXfont* p_font = &FreeSansBold12pt8b;
+    const double px_row_pitch = static_cast<double>(_tft.height()) / cnt_rows;
+    const double px_first_line = idx_row * px_row_pitch + (px_row_pitch - TextBlockHeight_px()) / 2.0;
+    const int px_line_pitch = CalculatefontHeight_px(p_font) + px_margin_lines;
+    // Sprites are drawn with the top of the tallest glyph at the sprite top
+    return static_cast<int>(lround(px_first_line)) + idx_line * px_line_pitch;
+}
 
-    // Add the lengths to get the total
-    double totalSegmentsLength = segmentsLength + marginsLength;
+int Screen::CountdownY_px(int idx_row, const GFXfont* p_font) const {
+    // On the baseline of the row's last text line (the stop or platform line in the detailed layout)
+    const int px_last_line = TextLineY_px(idx_row, number_text_lines - 1);
+    return px_last_line + CalculateFontAscent_px(&FreeSansBold12pt8b) - CalculateFontAscent_px(p_font);
+}
 
-    // Calculate the distance from the beginning of the body to the first line
-    double x_firstLine = (bodyLength - totalSegmentsLength) / 2;
+int Screen::SeparatorY_px(int idx_row) const {
+    // Between the bottom of the previous row's sprites (incl. descenders) and the top of this row's,
+    // drawing over a sprite would make both redraw the same pixels every frame and flicker
+    const int px_prev_end = std::max(
+        TextLineY_px(idx_row - 1, number_text_lines - 1) + CalculatefontHeight_px(&FreeSansBold12pt8b),
+        CountdownY_px(idx_row - 1, &FreeSansBold12pt8b) + CalculatefontHeight_px(&FreeSansBold12pt8b)
+    );
+    const int px_next_start = std::min(TextLineY_px(idx_row, 0), CountdownY_px(idx_row, &FreeSansBold12pt8b));
+    return px_prev_end + (px_next_start - px_prev_end - px_separate_line_height) / 2;
+}
 
-    // Calculate the final position based on the first line and segment spacing
-    double finalPosition = x_firstLine + (n * (segmentLength + segmentMargin));
-
-    // Convert the final position to an integer and return it
-    return static_cast<int>(finalPosition);
+int Screen::CalculateFontAscent_px(const GFXfont* p_font) const {
+    // Same as TFT_eSPI's glyph_ab: drawString puts the baseline this far below the given y
+    auto it = font_ascent_cache.find(p_font);
+    if (it != font_ascent_cache.end()) {
+        return it->second;
+    }
+    const GFXglyph* glyphs = reinterpret_cast<const GFXglyph*>(p_font->glyph);
+    const uint16_t cnt_glyphs = p_font->last - p_font->first;
+    int px_ascent = 0;
+    for (uint16_t i = 0; i < cnt_glyphs; ++i) {
+        px_ascent = std::max(px_ascent, -static_cast<int>(glyphs[i].yOffset));
+    }
+    font_ascent_cache[p_font] = px_ascent;
+    return px_ascent;
 }
 
 int Screen::CalculateFontWidth_px(const GFXfont* p_font, const String& str) const {
@@ -636,24 +700,6 @@ void Screen::FullResetScroll() {
     for (size_t i = 0; i < vec_init_scrolls_coords.size(); ++i) {
         for (size_t j = 0; j < vec_init_scrolls_coords[i].size(); ++j) {
             vec_init_scrolls_coords[i][j] = false;
-        }
-    }
-}
-
-void Screen::SelectiveResetScroll(const std::vector<bool>& isNeedReset) {
-    for (size_t i = 0; i < vec_scrolls_coords.size(); ++i) {
-        for (size_t j = 0; j < vec_scrolls_coords[i].size(); ++j) {
-            if (isNeedReset[i]) {
-                vec_scrolls_coords[i][j] = 0;
-            }
-        }
-    }
-
-    for (size_t i = 0; i < vec_init_scrolls_coords.size(); ++i) {
-        for (size_t j = 0; j < vec_init_scrolls_coords[i].size(); ++j) {
-            if (isNeedReset[i]) {
-                vec_init_scrolls_coords[i][j] = false;
-            }
         }
     }
 }

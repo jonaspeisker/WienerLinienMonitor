@@ -52,6 +52,13 @@ private:
       "<br>&nbsp;&nbsp;3=Heavy [Disply Off + CPU Limit + WiFi Off]"
       "<br>Example: \"1\".<br><br><b>Power Save Mode:</b>";
 
+   const static constexpr char* IconsPrompt =
+      "Show a wheelchair icon for barrier-free vehicles and an airplane icon for trains to the airport after the destination."
+      " The icons take up space, so the destination scrolls more often."
+      "<br>&nbsp;&nbsp;0=Off (Default)"
+      "<br>&nbsp;&nbsp;1=On"
+      "<br>Example: \"0\".<br><br><b>Show Icons:</b>";
+
   public:
   /**
      * @brief Get the Wi-Fi SSID string.
@@ -77,25 +84,7 @@ private:
    
    static String GetPowerModePrompt();
 
-   /**
-     * @brief Get the prompt for specifying the number of lines to show.
-     * @param min The minimum number of lines.
-     * @param max The maximum number of lines.
-     * @param def The default number of lines.
-     * @return The prompt for specifying the number of lines to show.
-     */
-  static String GetLineCountPrompt(int min, int max, int def);
-
-private:
-  /**
-     * @brief Format a range of values as a string.
-     * @param min The minimum value.
-     * @param max The maximum value.
-     * @return The formatted range string.
-     *
-     * Example: GetFormatRange(1, 3) returns "1, 2, or 3".
-     */
-  static String GetFormatRange(int min, int max);
+   static String GetIconsPrompt();
 };
 
 #endif // __STRINGS_H__

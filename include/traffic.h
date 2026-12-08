@@ -3,8 +3,6 @@
 
 #include <map>
 
-template<typename T> std::vector<T> cyclicSubset(const std::vector<T>& input, size_t N, size_t start);
-
 struct Vehicle {
     String line;
     String towards;
@@ -58,63 +56,23 @@ struct Monitor {
 
   };
 
-class TrafficClock {
-    private:
-        const unsigned long kMillisecondsPerCountdown = 5000;
-        const long kCountdownsPerIteration = 2;
-        const long kIterationsPerHour = 2;
-        unsigned long start_time_;
-    
-    public:
-        TrafficClock(long ms_perCountdown, long cd_perIterations, long it_perHour);
-
-        unsigned long Milliseconds() const;
-
-        long GetTotalCountdown() const;
-
-        long GetTotalIteration() const;
-
-        void Reset();
-
-        long GetCountdown() const;
-
-        long GetIteration() const;
-
-        long GetFullCycle() const;
-
-        void PrintTime() const;
-};
-
 class TraficManager {
     private:
         std::vector<Monitor> all_trafic_set;
         SemaphoreHandle_t internal_mutex;
-        int shift_cnt;
-        int countdown_idx;
-        TrafficClock* p_trafic_clock;
-        long prev_iterations = 0;
 
         explicit TraficManager();
-        ~TraficManager();
 
     public:
         static TraficManager& getInstance();
 
         // Delete copy constructor and assignment operator
         TraficManager(const TraficManager&) = delete;
-        TraficManager& operator=(const TraficManager&) = delete;
-
-        int last_min_size = -1;  // Initialize last_min_size to an invalid value
-        std::map<String, std::vector<String>> SplittedStringCache;
+        void operator=(const TraficManager&) = delete;
 
         BaseType_t acquire();
+
         void release();
-
-        bool hasClock();
-
-        void deleteClock();
-
-        void createClock();
 
         bool has_data();
 
@@ -122,21 +80,7 @@ class TraficManager {
 
         void updateScreen();
 
-        void SelectiveReset(const std::vector<Monitor>& currentTraficSubset, const std::vector<Monitor>& futureSubset);
-
-        void sortTrafic(std::vector<Monitor>& v);
-
-        String GetValidCountdown(const std::vector<Vehicle>& c, size_t index);
-
-        void DrawTraficOnScreen(const std::vector<Monitor>& currentTrafficSubset);
-
-        std::vector<String> getSplittedStringFromCache(const String& key_string);
-
-        String getMaximumPosibleSingleNoScrollWord(const String& str);
-
-        void splitStringToWords(const String& str, std::vector<String>& words);
-
-        std::vector<String> splitToString(const String& input);
+        void DrawTraficOnScreen(const std::vector<Monitor>& departures, int cnt_rows, int cnt_text_lines);
 };
 
 // Sort single-departure monitors by countdown and keep only the first MAX_DEPARTURES

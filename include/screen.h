@@ -7,7 +7,6 @@
 
 // Latin-1 (U+0020-U+00FF) versions of TFT_eSPI's FreeSansBold fonts, see tools/fontconvert.py
 #include "fonts/FreeSansBold12pt8b.h"
-#include "fonts/FreeSansBold24pt8b.h"
 struct ScreenEntity {
   String right_txt;  // Line name 2, 72, D etc.
   String left_txt;
@@ -40,14 +39,14 @@ class Screen {
         void release();
 
        /**
-       * @brief Constructor to initialize a `Screen` object with the specified
-       * number of rows and lines per idx_row.
+       * @brief Sets the number of rows and of text lines per row, clears the screen
+       * if either changes.
        *
        * @param cnt_rows The number of rows on the screen.
-       * @param number_text_lines The number of lines of text that can be displayed
-       * in each idx_row.
+       * @param cnt_text_lines The number of text lines next to the line name in each
+       * row.
        */
-       void SetRowCount(int cnt_rows);
+       void SetLayout(int cnt_rows, int cnt_text_lines);
 
        void SetRows(const std::vector<ScreenEntity>& vec_screen_entity);
 
@@ -87,7 +86,7 @@ class Screen {
        void clear();
 
     private:
-        explicit Screen(TFT_eSPI& tft, int cnt_rows);
+        explicit Screen(TFT_eSPI& tft, int cnt_rows, int cnt_text_lines);
 
         /**
        * @brief Draws the countdown text on the screen for a specific idx_row.
@@ -122,12 +121,11 @@ class Screen {
        * coordinates.
        *
        * @param text The text to be drawn on the sprite.
-       * @param idx_row The idx_row index where the text should be displayed.
        * @param x The X-coordinate where the text should be drawn.
        * @param y The Y-coordinate where the text should be drawn.
        * @param p_font The pointer to the p_font to be used for rendering the text.
        */
-        void DrawTextOnSprite(const String& text, int idx_row, int x, int y, const GFXfont* p_font, int px_max_width) const;
+        void DrawTextOnSprite(const String& text, int x, int y, const GFXfont* p_font, int px_max_width) const;
 
         /**
        * @brief Draws separator lines between rows on the screen.
@@ -169,18 +167,30 @@ class Screen {
         int GetMaxNameTextWidth_px() const;
 
         /**
-       * @brief Calculates the coordinate position of a line based on the specified
-       * parameters.
-       *
-       * @param bodyLength The total length of the body where lines are positioned.
-       * @param segmentMargin The margin between segments.
-       * @param segmentLength The length of each segment.
-       * @param segmentCount The total number of segments.
-       * @param n The index of the line.
-       *
-       * @return The Coordinate position of the line.
+       * @brief Height of a row's text block, from the top of the first line to the
+       * baseline of the last line.
        */
-        int CalculateLineDistance_px(double bodyLength, double segmentMargin, double segmentLength, int segmentCount, int n) const;
+        int TextBlockHeight_px() const;
+
+        /**
+       * @brief Y coordinate of the sprite of a text line, the line name uses line 0.
+       */
+        int TextLineY_px(int idx_row, int idx_line) const;
+
+        /**
+       * @brief Y coordinate of the countdown sprite, on the baseline of the row's last text line.
+       */
+        int CountdownY_px(int idx_row, const GFXfont* p_font) const;
+
+        /**
+       * @brief Y coordinate of the separator line above a row (idx_row >= 1).
+       */
+        int SeparatorY_px(int idx_row) const;
+
+        /**
+       * @brief Height of the font above the baseline, where drawString puts the baseline.
+       */
+        int CalculateFontAscent_px(const GFXfont* p_font) const;
 
         /**
        * @brief Calculates the px_width of a text string using the specified p_font.
@@ -229,13 +239,14 @@ class Screen {
         std::vector<std::vector<bool>> vec_init_scrolls_coords;
         std::vector<std::vector<ScrollState>> scroll_states;
         std::vector<std::vector<uint32_t>> scroll_timestamps;
+        ///< Middle text drawn last in each row, scrolling restarts when it changes.
+        std::vector<String> last_middle_text;
         int px_min_text_sprite;
         mutable std::map<const GFXfont*, int> font_height_cache;
+        mutable std::map<const GFXfont*, int> font_ascent_cache;
 
     public:
         void FullResetScroll();
-
-        void SelectiveResetScroll(const std::vector<bool>& isNeedReset);
 };
 
 #endif // __SCREEN_H_

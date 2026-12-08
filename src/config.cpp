@@ -74,7 +74,15 @@ int stop_min_countdown(const std::vector<StopEntry>& stops, const String& id) {
     return 0;
 }
 
-Configuration::Configuration() : ram_eco_mode(ECO_LIGHT), ram_eco_state(ECO_OFF), ram_brightness(100.0) {}
+int layout_rows(Layout layout) {
+    return layout == LAYOUT_DETAILED ? 3 : 6;
+}
+
+int layout_text_lines(Layout layout) {
+    return layout == LAYOUT_DETAILED ? 2 : 1;
+}
+
+Configuration::Configuration() : ram_layout(LAYOUT_COMPACT), ram_show_icons(DEFAULT_SHOW_ICONS), ram_eco_mode(ECO_LIGHT), ram_eco_state(ECO_OFF), ram_brightness(100.0) {}
 
 Configuration& Configuration::getInstance() {
     static Configuration instance;
@@ -84,7 +92,8 @@ Configuration& Configuration::getInstance() {
 void Configuration::load() {
     // Load values into ram
     this->begin(true);
-    this->ram_number_lines = this->db.getInt(PREF_NUM_LINES, DEFAULT_NUMBER_LINES);
+    this->ram_layout = verify_layout(this->db.getInt(PREF_LAYOUT, LAYOUT_COMPACT));
+    this->ram_show_icons = this->db.getBool(PREF_SHOW_ICONS, DEFAULT_SHOW_ICONS);
     this->ram_rbl = this->db.getString(PREF_RBL);
     this->ram_rbl_filter = this->db.getString(PREF_RBL_FILTER);
     this->ram_eva = this->db.getString(PREF_EVA);
@@ -109,24 +118,33 @@ void Configuration::end() {
     this->db.end();
 }
 
-int32_t Configuration::verify_number_lines(int32_t value) {
-    switch (value) {
-      case LIMIT_MIN_NUMBER_LINES ... LIMIT_MAX_NUMBER_LINES:
-        return value;
-      default:
-        return DEFAULT_NUMBER_LINES;
+Layout Configuration::verify_layout(int32_t value) {
+    if (value >= 0 && value < LAYOUT_COUNT) {
+        return static_cast<Layout>(value);
     }
+    return LAYOUT_COMPACT;
 }
 
-void Configuration::set_number_lines(int32_t value) {
-    this->ram_number_lines = this->verify_number_lines(value);
+void Configuration::set_layout(Layout value) {
+    this->ram_layout = verify_layout(value);
     this->begin();
-    this->db.putInt(PREF_NUM_LINES, this->ram_number_lines);
+    this->db.putInt(PREF_LAYOUT, static_cast<int32_t>(this->ram_layout));
     this->end();
 }
 
-int32_t Configuration::get_number_lines() {
-    return this->ram_number_lines;
+Layout Configuration::get_layout() {
+    return this->ram_layout;
+}
+
+void Configuration::set_show_icons(bool value) {
+    this->ram_show_icons = value;
+    this->begin();
+    this->db.putBool(PREF_SHOW_ICONS, value);
+    this->end();
+}
+
+bool Configuration::get_show_icons() {
+    return this->ram_show_icons;
 }
 
 void Configuration::set_rbl_filter(const String& value) {

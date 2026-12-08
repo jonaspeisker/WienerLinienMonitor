@@ -17,12 +17,13 @@ This repository is a reworked version based on the [original one by coppermilk](
 - **Screen Dimming**: The backlight of the Display can be dimmed to 4 different brightness levels (25%, 50%, 75% and 100%)
 - **Power Saving Modes**: Different modes for power saving are enabled automatically when no data is received.
 - **User Button Control**: Each Button now supports 3 different types of control - short, long and double press.
-- **Automatic Layout Switch**: When the number of monitors is less than the configured number, then the layout changes.
+- **Two Layouts**: The default layout shows 6 departures, each on one line with line, destination and countdown. The detailed layout shows 3 departures with the stop (Wiener Linien) or platform (ÖBB, e.g. "Gleis 1") below the destination.
+- **Show Umlaute instead of transliteration**:
 - **Reconfiguration without SoftReset**: To reconfigure the device when a WiFi is connected press the reset button twice.
-- **Improvements**: Buttons now work interrrupt based, more information is displayed for each monitor and scrolling text has a short delay at start and finish.
+- **Improvements**: Buttons now work interrupt based, more information is displayed for each monitor and scrolling text has a short delay at start and finish.
 
 ## More Information
-Each monitor now displays the name of the stop and if the vehicle is accessible to wheelchairs. Vehicles that have different directions are combined in a single monitor - e.g. the tram is being withdrawn from the railway. When only one monitor is available it can show up to 6 vehicles, depending on the configured layout.
+Each row shows the line, the destination and the countdown. The destination scrolls if it is too long, and a disruption message of the line is appended to it. Wheelchair and airport icons after the destination can be turned on in the config portal ("Show Icons", off by default because they make the destination scroll more often).
 
 Enter an EVA number to track trainstation from the ÖBB!
 
@@ -31,7 +32,7 @@ To hide departures you cannot catch anymore, add a minimum countdown in minutes 
 ## Dimming Button
 Short pressing on the Dimming Button (right of the USB port) will dim the screen.
 
-Double pressing will switch between the different layouts. It is possible to switch between display 1,2 or 3 monitors at the same time.
+Double pressing will switch between the default layout (6 departures) and the detailed layout (3 departures with stop or platform). The choice is kept after a restart.
 
 Long Pressing will activate the power saving mode until it is deactivated in the same way.
 
@@ -54,7 +55,7 @@ Three modes were added and each mode progressively adds more power savings:
 
 - filter OEBB departures by direction
   - The EVA filter (src/oebb.cpp:176-206) only compares the line name (departure["line"], e.g. S7) and never looks at the destination.
-  - To build on: each departure's destination (dst["default"]) and track are already parsed. Departures are also grouped into one monitor per line and platform ("<Station>: Platform <track>"), and the platform often matches the direction. A filter on destination or track would only need a few extra lines in that loop.
+  - To build on: each departure's destination (dst["default"]) and track are already parsed. Departures are also grouped into one monitor per line and platform ("Gleis <track>"), and the platform often matches the direction. A filter on destination or track would only need a few extra lines in that loop.
 - set a fixed time window to be active, eg Mo-Fr 6-10am, and go into power save mode outside of it
   - There's no time-of-day or weekday logic anywhere.
   - To build on:

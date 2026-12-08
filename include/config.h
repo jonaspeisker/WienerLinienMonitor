@@ -4,13 +4,11 @@
 #include <Preferences.h>
 #include <vector>
 
-#define TEXT_ROWS_PER_MONITOR 2
+// Wheelchair and airplane icons widen the destination and often make it scroll
+#define DEFAULT_SHOW_ICONS (false)
 
-#define DEFAULT_NUMBER_LINES (2)
-#define LIMIT_MIN_NUMBER_LINES (1)
-#define LIMIT_MAX_NUMBER_LINES (3)
-
-#define PREF_NUM_LINES ("SCREEN_LINES")
+#define PREF_LAYOUT ("LAYOUT")
+#define PREF_SHOW_ICONS ("SHOW_ICONS")
 #define PREF_RBL_FILTER ("RBL_FILTER")
 #define PREF_RBL ("STOP_ID")
 #define PREF_EVA_FILTER ("EVA_FILTER")
@@ -21,9 +19,8 @@
 
 #define NS_SETTINGS ("Settings")
 
-#define NUMBER_COUNTDOWNS (2)
-// Each departure is its own row. Pages rotate within DATA_UPDATE_DELAY, so cap the total for a readable page time
-#define MAX_DEPARTURES (12)
+// Departures kept per data update, enough to fill the layout with the most rows
+#define MAX_DEPARTURES (6)
 #define SOFT_RESET_TIME (5000)
 #define HARD_RESET_TIME (30000)
 #define ERROR_RESET_DELAY (10000)
@@ -31,7 +28,6 @@
 #define BUTTON_DELAY (100)
 #define DATA_UPDATE_DELAY (20000)
 #define SCREEN_UPDATE_DELAY (10)
-#define ADDITIONAL_COUNTDOWN_DELAY (50)
 #define INSTRUCTION_FONT_SIZE (4)
 #define SCROLLRATE (2)
 #define DELAY_SCROLL (1000)
@@ -71,6 +67,22 @@ String stop_ids(const std::vector<StopEntry>& stops);
  */
 int stop_min_countdown(const std::vector<StopEntry>& stops, const String& id);
 
+enum Layout {
+   LAYOUT_COMPACT = 0,  // 6 rows: line, destination and countdown on one line
+   LAYOUT_DETAILED,     // 3 rows: line and destination, stop or platform below
+   LAYOUT_COUNT
+};
+
+/**
+ * @brief Number of departures (rows) a layout shows.
+ */
+int layout_rows(Layout layout);
+
+/**
+ * @brief Number of text lines per row of a layout.
+ */
+int layout_text_lines(Layout layout);
+
 enum EcoMode {
    NO_ECO = 0,
    ECO_LIGHT,  // display OFF
@@ -87,7 +99,8 @@ enum EcoModeState {
 class Configuration {
     private:
         Preferences db;
-        int32_t ram_number_lines;
+        Layout ram_layout;
+        bool ram_show_icons;
         /* Wiener Linien Configuration */
         String ram_rbl_filter;
         String ram_rbl;
@@ -99,7 +112,7 @@ class Configuration {
         EcoModeState ram_eco_state;
         double ram_brightness;
 
-        static int32_t verify_number_lines(int32_t count);
+        static Layout verify_layout(int32_t value);
 
         explicit Configuration();
     public:
@@ -116,8 +129,11 @@ class Configuration {
         void begin(bool read_only = false);
         void end();
 
-        void set_number_lines(int32_t value);
-        int32_t get_number_lines();
+        void set_layout(Layout value);
+        Layout get_layout();
+
+        void set_show_icons(bool value);
+        bool get_show_icons();
 
         void set_rbl_filter(const String& value);
         const String& get_rbl_filter();
