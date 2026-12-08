@@ -4,6 +4,10 @@
 #include <map>
 #include <vector>
 #include <TFT_eSPI.h>  // by Bodmer 2.5.43, user config 206
+
+// Latin-1 (U+0020-U+00FF) versions of TFT_eSPI's FreeSansBold fonts, see tools/fontconvert.py
+#include "fonts/FreeSansBold12pt8b.h"
+#include "fonts/FreeSansBold24pt8b.h"
 struct ScreenEntity {
   String right_txt;  // Line name 2, 72, D etc.
   String left_txt;
@@ -58,17 +62,23 @@ class Screen {
        void DrawRow(const ScreenEntity& monitor, int idx_row);
 
        /**
-       * @brief Converts a single German string to Latin alphabet.
+       * @brief Prepares UTF-8 text from the APIs for the Latin-1 display fonts.
        *
-       * This function takes a single German string and converts it from German
-       * characters (e.g., ä, Ä, ö, Ö, ü, Ü, ß) to their Latin alphabet equivalents
-       * (a, A, o, O, u, U, s).
+       * Latin-1 characters (ä, ö, ü, ß, é, ...) are kept as UTF-8, TFT_eSPI decodes them
+       * when drawing. Common typographic characters outside Latin-1 (dashes, curly quotes,
+       * ellipsis, euro sign) are replaced by ASCII equivalents, non-breaking spaces become
+       * regular spaces and any other character the fonts cannot draw is dropped.
        *
-       * @param input The German string to be converted.
+       * @param input UTF-8 encoded text.
        *
-       * @return The converted string in Latin alphabet.
+       * @return UTF-8 text that only contains characters up to U+00FF.
        */
-       static String ConvertGermanToLatin(const String& input);
+       static String NormaliseText(const String& input);
+
+       /**
+       * @brief Appends a Unicode code point to a string as UTF-8.
+       */
+       static void AppendUtf8(String& output, uint32_t codepoint);
 
        int GetNumberRows();
 

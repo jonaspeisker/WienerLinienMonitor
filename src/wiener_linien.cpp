@@ -3,14 +3,30 @@
 #include "screen.h"
 #include "wiener_linien.h"
 
+// Latin-1 letters are encoded as 0xC3 0x80-0xBF in UTF-8. Upper and lower case differ by 0x20 in the
+// second byte (À-Þ <-> à-þ), except for × (0x97) / ÷ (0xB7). ß has no single-character capital.
+static bool is_latin1_upper(uint8_t second) { return second >= 0x80 && second <= 0x9E && second != 0x97; }
+static bool is_latin1_lower(uint8_t second) { return second >= 0xA0 && second <= 0xBE && second != 0xB7; }
+
 String WLDeparture::fix_json(const String& word) {
-    String new_word = Screen::ConvertGermanToLatin(word);
+    String new_word = Screen::NormaliseText(word);
     // Check if the input string contains spaces
     new_word.trim();
     if (new_word.length() > 1 && new_word.indexOf(' ') == -1 && new_word.indexOf('-') == -1) {
-        new_word[0] = toupper(new_word[0]);  // Convert the first letter to uppercase
-        for (int i = 1; i < new_word.length(); i++) {
-            new_word[i] = tolower(new_word[i]);  // Convert all letters to lowercase
+        // Convert the first letter to uppercase and all others to lowercase (UTF-8 aware)
+        for (int i = 0; i < new_word.length(); i++) {
+            const uint8_t c = (uint8_t)new_word[i];
+            if (c == 0xC3 && i + 1 < new_word.length()) {
+                const uint8_t second = (uint8_t)new_word[i + 1];
+                if (i == 0 && is_latin1_lower(second)) {
+                    new_word[i + 1] = (char)(second - 0x20);
+                } else if (i > 0 && is_latin1_upper(second)) {
+                    new_word[i + 1] = (char)(second + 0x20);
+                }
+                i++;
+            } else if (c < 0x80) {
+                new_word[i] = i == 0 ? toupper(c) : tolower(c);
+            }
         }
     }
   return new_word;
@@ -141,11 +157,11 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
             struct TrafficInfo traffic_info;
             const JsonVariant json_title = json_traffic_info["title"];
             if (!json_title.isNull()) {
-                traffic_info.title = Screen::ConvertGermanToLatin(json_title.as<String>());
+                traffic_info.title = Screen::NormaliseText(json_title.as<String>());
             }
             const JsonVariant json_description = json_traffic_info["description"];
             if (!json_description.isNull()) {
-                traffic_info.description = Screen::ConvertGermanToLatin(json_description.as<String>());
+                traffic_info.description = Screen::NormaliseText(json_description.as<String>());
             }
             const JsonArray related_lines = json_traffic_info["relatedLines"];
             for (const auto& related_line : related_lines) {
@@ -163,7 +179,7 @@ void WLDeparture::fill_monitors_from_json(JsonDocument& root) {
         for (const auto& json_monitor : json_monitors) {
             const JsonArray json_lines = json_monitor["lines"];
             const JsonObject json_stop = json_monitor["locationStop"]["properties"];
-            String stop_name = Screen::ConvertGermanToLatin(json_stop["title"].as<String>());
+            String stop_name = Screen::NormaliseText(json_stop["title"].as<String>());
             const int min_countdown = stop_min_countdown(stops, json_stop["attributes"]["rbl"].as<String>());
             for (const auto& json_line : json_lines) {
                 String line_name = json_line["name"].as<String>();

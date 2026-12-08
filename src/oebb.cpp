@@ -10,7 +10,7 @@
 
 /**
  * @brief Decode the HTML entities Scotty uses for non-ASCII characters (e.g. "M&#246;dling").
- * Umlauts are transliterated like Screen::ConvertGermanToLatin, other non-ASCII characters are dropped.
+ * The result is UTF-8 and passed through Screen::NormaliseText, so umlauts are kept for the Latin-1 fonts.
  */
 static String decode_html(const String& input) {
     String output;
@@ -36,23 +36,8 @@ static String decode_html(const String& input) {
                 } else if (entity == "nbsp") {
                     cp = ' ';
                 }
-                if (cp >= 0) {
-                    switch (cp) {
-                        case 0xE4: output += "ae"; break;
-                        case 0xC4: output += "AE"; break;
-                        case 0xF6: output += "oe"; break;
-                        case 0xD6: output += "OE"; break;
-                        case 0xFC: output += "ue"; break;
-                        case 0xDC: output += "UE"; break;
-                        case 0xDF: output += "ss"; break;
-                        case 0xA0: output += ' '; break;
-                        case 0x200B: break; // zero width space
-                        default:
-                            if (cp >= 32 && cp < 127) {
-                                output += (char)cp;
-                            }
-                            break;
-                    }
+                if (cp > 0) {
+                    Screen::AppendUtf8(output, (uint32_t)cp);
                     i = semi;
                     continue;
                 }
@@ -60,7 +45,7 @@ static String decode_html(const String& input) {
         }
         output += input[i];
     }
-    return output;
+    return Screen::NormaliseText(output);
 }
 
 /**

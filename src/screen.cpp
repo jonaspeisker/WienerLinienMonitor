@@ -122,7 +122,7 @@ void Screen::SetRowCount(int num_rows){
 
 void Screen::SetRows(const std::vector<ScreenEntity>& vec_screen_entity) {
     // Calculate the sizes before rendering and take the max of each row
-    const GFXfont* p_font = &FreeSansBold24pt7b;
+    const GFXfont* p_font = &FreeSansBold24pt8b;
     std::vector<int> sizes_name;
     std::vector<int> sizes_countdown;
     for (size_t i = 0; i < vec_screen_entity.size(); ++i) {
@@ -151,7 +151,7 @@ void Screen::DrawRow(const ScreenEntity& monitor, int idx_row) {
     if (idx_row > cnt_rows - 1) {
         return;
     }
-    const GFXfont* p_font = &FreeSansBold24pt7b;
+    const GFXfont* p_font = &FreeSansBold24pt8b;
     // Draw Text;
     DrawName(monitor.right_txt, idx_row, p_font);
     DrawCountdown(monitor.left_txt, idx_row, p_font);
@@ -161,31 +161,65 @@ void Screen::DrawRow(const ScreenEntity& monitor, int idx_row) {
     drawLines();
 }
 
-String Screen::ConvertGermanToLatin(const String& input) {
+void Screen::AppendUtf8(String& output, uint32_t codepoint) {
+    if (codepoint < 0x80) {
+        output += (char)codepoint;
+    } else if (codepoint < 0x800) {
+        output += (char)(0xC0 | (codepoint >> 6));
+        output += (char)(0x80 | (codepoint & 0x3F));
+    } else if (codepoint < 0x10000) {
+        output += (char)(0xE0 | (codepoint >> 12));
+        output += (char)(0x80 | ((codepoint >> 6) & 0x3F));
+        output += (char)(0x80 | (codepoint & 0x3F));
+    } else {
+        output += (char)(0xF0 | (codepoint >> 18));
+        output += (char)(0x80 | ((codepoint >> 12) & 0x3F));
+        output += (char)(0x80 | ((codepoint >> 6) & 0x3F));
+        output += (char)(0x80 | (codepoint & 0x3F));
+    }
+}
+
+String Screen::NormaliseText(const String& input) {
     String output;
     output.reserve(input.length());
-    for (int i = 0; i < input.length(); ++i) {
-        char c = input[i];
-        // Handle multi-byte UTF-8 sequences
-        if (c == 0xC3) {
-            // UTF-8 German umlauts
-            char next = input[i + 1];
-            if (next == 0xA4) { output += "ae"; i++; } // ä
-            else if (next == 0x84) { output += "AE"; i++; } // Ä
-            else if (next == 0xB6) { output += "oe"; i++; } // ö
-            else if (next == 0x96) { output += "OE"; i++; } // Ö
-            else if (next == 0xBC) { output += "ue"; i++; } // ü
-            else if (next == 0x9C) { output += "UE"; i++; } // Ü
-            else if (next == 0x9F) { output += "ss"; i++; } // ß
-            else { output += c; }
-            continue;
-        } else if(c == 0xC2) {
-            char next = input[i + 1];
-            if (next == 0xA0) { output += " "; i++; } // HTML Non Breaking Space
-            else { output += c; }
+    const int len = input.length();
+    for (int i = 0; i < len; ++i) {
+        const uint8_t c = (uint8_t)input[i];
+        if (c < 0x80) {
+            output += (char)c;
             continue;
         }
-        output += c;
+        // Decode the UTF-8 sequence, invalid bytes are skipped
+        int extra = (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+        if (extra < 0 || i + extra >= len) continue;
+        uint32_t cp = c & (0x3F >> extra);
+        bool valid = true;
+        for (int k = 1; k <= extra; ++k) {
+            const uint8_t next = (uint8_t)input[i + k];
+            if ((next & 0xC0) != 0x80) { valid = false; break; }
+            cp = (cp << 6) | (next & 0x3F);
+        }
+        if (!valid) continue;
+        i += extra;
+
+        if (cp == 0xA0) {
+            output += ' ';  // non-breaking space
+        } else if (cp > 0xA0 && cp <= 0xFF) {
+            AppendUtf8(output, cp);  // in the Latin-1 fonts
+        } else if (cp >= 0x2010 && cp <= 0x2015) {
+            output += '-';  // hyphens and dashes
+        } else if (cp >= 0x2018 && cp <= 0x201B) {
+            output += '\'';
+        } else if (cp >= 0x201C && cp <= 0x201F) {
+            output += '"';
+        } else if (cp == 0x2026) {
+            output += "...";
+        } else if (cp == 0x1E9E) {
+            AppendUtf8(output, 0xDF);  // capital ẞ is not in Latin-1
+        } else if (cp == 0x20AC) {
+            output += "EUR";
+        }
+        // Anything else (zero width space, emoji, ...) cannot be drawn and is dropped
     }
     return output;
 }
@@ -195,7 +229,7 @@ int Screen::GetNumberRows(){
 }
 
 void Screen::DrawCenteredText(const String& text){
-    const GFXfont* p_font = &FreeSansBold12pt7b;
+    const GFXfont* p_font = &FreeSansBold12pt8b;
 
     // Calculate dimensions
     auto& vec_scroll_cord = vec_scrolls_coords[0];
@@ -261,7 +295,7 @@ void Screen::DrawName(const String& name, int row, const GFXfont* pFont) const {
 
 void Screen::DrawMiddleText(const std::vector<String>& vec_text_lines, bool is_barrier_free, bool has_folding_ramp, bool is_airport, int idx_row) {
 
-    const GFXfont* p_font = &FreeSansBold12pt7b;
+    const GFXfont* p_font = &FreeSansBold12pt8b;
     // Calculate dimensions
     auto& vec_scroll_cord = vec_scrolls_coords[idx_row];
     auto& is_init_cords = vec_init_scrolls_coords[idx_row];
