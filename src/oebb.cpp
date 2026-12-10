@@ -193,7 +193,8 @@ void OEBBDeparture::fill_monitors_from_json(JsonDocument& root) {
         if (!line_name.length()) {
             continue;
         }
-        if (!line_matches_filter(filters, line_name)) {
+        String towards = decode_html(journey["st"].as<String>());
+        if (!departure_matches_filter(filters, line_name, towards)) {
             continue;
         }
 
@@ -221,7 +222,6 @@ void OEBBDeparture::fill_monitors_from_json(JsonDocument& root) {
             continue;
         }
 
-        String towards = decode_html(journey["st"].as<String>());
         String track = journey["tr"] | "";
         // Shown below the destination in the detailed layout, the station itself is known
         String stop = track.length() ? "Gleis " + track : station_name;

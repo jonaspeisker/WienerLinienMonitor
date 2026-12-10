@@ -40,12 +40,10 @@ void PowerManager::configure_wifi_manager() {
     static WiFiManagerParameter param_eva(PARAM_ID_EVA, prompt_eva.c_str(), config.get_eva().c_str(), 128);
     static WiFiManagerParameter param_icons(PARAM_ID_ICONS, prompt_icons.c_str(), val_icons.c_str(), 2);
     static WiFiManagerParameter param_filter_rbl(PARAM_ID_FILTER_RBL, prompt_filter_rbl.c_str(), config.get_rbl_filter().c_str(), 64);
-    static WiFiManagerParameter param_filter_eva(PARAM_ID_FILTER_EVA, prompt_filter_eva.c_str(), config.get_eva_filter().c_str(), 64);
+    static WiFiManagerParameter param_filter_eva(PARAM_ID_FILTER_EVA, prompt_filter_eva.c_str(), config.get_eva_filter().c_str(), 128);
     static WiFiManagerParameter html_hline("<hr>");
 
     // 3. Add to manager
-    wifi_manager.addParameter(&param_eco);
-    wifi_manager.addParameter(&html_hline);
     wifi_manager.addParameter(&param_rbl);
     wifi_manager.addParameter(&param_filter_rbl);
     wifi_manager.addParameter(&html_hline);
@@ -53,6 +51,8 @@ void PowerManager::configure_wifi_manager() {
     wifi_manager.addParameter(&param_filter_eva);
     wifi_manager.addParameter(&html_hline);
     wifi_manager.addParameter(&param_icons);
+    wifi_manager.addParameter(&html_hline);
+    wifi_manager.addParameter(&param_eco);
 }
 
 void PowerManager::save_wfi_manager_parameters(WiFiManager& wifi_manager){

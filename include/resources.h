@@ -14,50 +14,50 @@ private:
      * @brief The prompt for finding RBL/Stop ID.
      */
    const static constexpr char* RBLPrompt =
-   "Wiener Linien RBL:"
-    "<br>Find your RBL on <a href='https://till.mabe.at/rbl/' target='_blank' title='RBL Search'>https://till.mabe.at/rbl/</a>. Multiple RBLs can be combined by comma-separating them:"
-    "<br>Example Single: \"49\""
-    "<br>Example Multiple: \"1354,4202\"."
-    "<br>Optionally hide departures you cannot catch anymore by adding the minimum minutes in brackets:"
-    "<br>Example: \"1354(2),4202\" only shows departures from 1354 that are at least 2 min away.<br><br><b>RBL:</b>";
+      "<br><b>Wiener Linien</b><br>"
+      "<b><i>Stop ID (RBL)</i></b><br>"
+      "Find your RBLs on <a href='https://till.mabe.at/rbl/' target='_blank' title='RBL Search'>https://till.mabe.at/rbl/</a> "
+      "and enter them as a comma-separated list.<br>"
+      "Optionally hide departures you cannot catch anymore by adding the minimum minutes in brackets.<br>"
+      "<i>Examples</i>: \"49\", \"1354,4202\", \"1354(2),4202\"";
 
     const static constexpr char* EVAPrompt =
-    "OEBB EVA:"
-    "<br>Find your EVA/IBNR on <a href='https://www.michaeldittrich.de/ibnr/online.php' target='_blank' title='EVA/IBNR Search'>https://www.michaeldittrich.de/ibnr/online.php</a>."
-    "<br>Example: \"810027\""
-    "<br>Optionally add the minimum minutes in brackets: \"810027(5)\" only shows departures at least 5 min away."
-    "<br><br><b>EVA:</b>";
+      "<br><b>ÖBB</b><br>"
+      "<b><i>Station ID (EVA)</i></b><br>"
+      "Find your EVA/IBNR on <a href='https://www.michaeldittrich.de/ibnr/online.php' target='_blank' title='EVA/IBNR Search'>https://www.michaeldittrich.de/ibnr/online.php</a>.<br>"
+      "Optionally add the minimum minutes in brackets to hide departures you cannot catch anymore.<br>"
+      "<i>Examples</i>: \"810027\", \"810027(5)\"";
 
    /**
      * @brief The prompt for filtering lines.
      */
    const static constexpr char* RBLFilterPrompt =
-    "<i>Optional.</i>"
-    "Filter the lines to show by comma-separating the line numbers."
-    "If empty, all directions will be shown.<br>"
-    "Example: \"D,2,U2Z,43\".<br><br>"
-    "<b>Filter RBL:</b>";
+      "<b><i>Lines (optional)</i></b><br>"
+      "Enter comma-separated list of lines.<br>"
+      "<i>Examples</i>: \"43\", \"D,2\"";
 
    const static constexpr char* EVAFilterPrompt =
-    "<i>Optional.</i>"
-    "Filter the lines to show by comma-separating the line numbers."
-    "If empty, all directions will be shown.<br>"
-    "Example: \"S45,S3\".<br><br>"
-    "<b>Filter EVA:</b>";
+      "<b><i>Lines (optional)</i></b><br>"
+      "Enter comma-separated list of lines.<br>"
+      "Optionally add a comma-separated list of destinations in brackets.<br>"
+      "Destination matching ignores case and spaces and is partial against what is shown on the screen. "
+      "Some destinations are abbreviated so for \"Wr.Neustadt Hbf\" filtering by \"neustadt\" works, but \"Wiener Neustadt\" does not.<br>"
+      "<i>Examples</i>: \"S2\", \"S45,S3\", \"S2(Mödling),REX1(neustadt)\"";
 
-   const static constexpr char* EcoPrompt = 
-      "Select the Power Saving Mode. Can be enabled manually via short click on reset button or automatically if no data is received for 5 minutes (a stop with no nightline)."
+   const static constexpr char* EcoPrompt =
+      "<br><b>Power Save Mode</b><br>"
+      "Can be enabled manually via short click on reset button or automatically if no data is received for 5 minutes (a stop with no nightline)."
       "<br>&nbsp;&nbsp;1=Light [Display Off]"
       "<br>&nbsp;&nbsp;2=Medium [Disply Off + CPU Limit]"
       "<br>&nbsp;&nbsp;3=Heavy [Disply Off + CPU Limit + WiFi Off]"
-      "<br>Example: \"1\".<br><br><b>Power Save Mode:</b>";
+      "<br><i>Examples</i>: \"1\".";
 
    const static constexpr char* IconsPrompt =
+      "<br><b>Show Icons</b><br>"
       "Show a wheelchair icon for barrier-free vehicles and an airplane icon for trains to the airport after the destination."
       " The icons take up space, so the destination scrolls more often."
       "<br>&nbsp;&nbsp;0=Off (Default)"
-      "<br>&nbsp;&nbsp;1=On"
-      "<br>Example: \"0\".<br><br><b>Show Icons:</b>";
+      "<br>&nbsp;&nbsp;1=On";
 
   public:
   /**
@@ -81,7 +81,7 @@ private:
    static String GetRBLFilterPrompt();
 
    static String GetEVAFilterPrompt();
-   
+
    static String GetPowerModePrompt();
 
    static String GetIconsPrompt();

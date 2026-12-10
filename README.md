@@ -29,6 +29,12 @@ Enter an EVA number to track trainstation from the ÖBB!
 
 To hide departures you cannot catch anymore, add a minimum countdown in minutes in brackets after an RBL or EVA, e.g. `1718(2),4202` for the RBL or `810027(5)` for the EVA. Departures from 1718 that are less than 2 minutes away are then not shown. Stops without brackets show all departures.
 
+To only show some directions of an ÖBB line, add the accepted destinations in brackets after the line in the EVA filter, e.g. `S7(Flughafen,Wolfsthal),REX1` shows S7 departures towards Flughafen or Wolfsthal and all REX1 departures.
+
+Each destination in the brackets is compared with the destination as it is shown on the screen (the text ÖBB sends for the departure board). It matches if it is a part of that text, case and spaces are ignored: `S2(mödling)` matches "Mödling", `REX1(neustadt)` matches "Wr.Neustadt Hbf". Some destinations are abbreviated on the screen, e.g. "Wr.Neustadt Hbf" or "Baden Josefspl.", so the full name does not match: `Wiener Neustadt` or `Josefsplatz` would hide those departures. Use a short part that appears on the screen, like `Neustadt` or `Baden`, and check the screen without a filter first if unsure.
+
+Filtering by destination instead of the track keeps working when a train departs from another track, e.g. during construction work.
+
 ## Dimming Button
 Short pressing on the Dimming Button (right of the USB port) will dim the screen.
 
@@ -53,9 +59,6 @@ Three modes were added and each mode progressively adds more power savings:
 
 ## Feature to implement
 
-- filter OEBB departures by direction
-  - The EVA filter (src/oebb.cpp:176-206) only compares the line name (departure["line"], e.g. S7) and never looks at the destination.
-  - To build on: each departure's destination (dst["default"]) and track are already parsed. Departures are also grouped into one monitor per line and platform ("Gleis <track>"), and the platform often matches the direction. A filter on destination or track would only need a few extra lines in that loop.
 - set a fixed time window to be active, eg Mo-Fr 6-10am, and go into power save mode outside of it
   - There's no time-of-day or weekday logic anywhere.
   - To build on:

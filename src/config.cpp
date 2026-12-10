@@ -1,12 +1,22 @@
 #include "config.h"
+#include "screen.h"
 
 std::vector<String> parse_line_filter(const String& value) {
     std::vector<String> filters;
     int pos = 0;
     while (pos < (int)value.length()) {
-        int end = value.indexOf(',', pos);
-        if (end == -1) {
-            end = value.length();
+        // Split at the next comma outside of brackets
+        int end = pos;
+        int depth = 0;
+        for (; end < (int)value.length(); ++end) {
+            const char c = value[end];
+            if (c == '(') {
+                ++depth;
+            } else if (c == ')' && depth > 0) {
+                --depth;
+            } else if (c == ',' && depth == 0) {
+                break;
+            }
         }
         String entry = value.substring(pos, end);
         entry.replace(" ", "");
@@ -27,6 +37,60 @@ bool line_matches_filter(const std::vector<String>& filters, const String& line)
     for (const String& entry : filters) {
         if (entry == normalised) {
             return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Prepare an already normalised destination (see Screen::NormaliseText) for comparison: lower case, no spaces.
+ */
+static String fold_destination(const String& value) {
+    String result = value;
+    result.toLowerCase();
+    // toLowerCase only handles ASCII, also lower the Latin-1 capitals (Ä, Ö, Ü, ...) except × (0xD7)
+    for (int i = 0; i < (int)result.length(); ++i) {
+        const uint8_t c = (uint8_t)result[i];
+        if (c >= 0xC0 && c <= 0xDE && c != 0xD7) {
+            result.setCharAt(i, (char)(c + 0x20));
+        }
+    }
+    result.replace(" ", "");
+    return result;
+}
+
+bool departure_matches_filter(const std::vector<String>& filters, const String& line, const String& towards) {
+    if (filters.empty()) {
+        return true;
+    }
+    String normalised_line = line;
+    normalised_line.replace(" ", "");
+    // towards is already normalised, the filter is UTF-8 from the config portal
+    const String destination = fold_destination(towards);
+    for (const String& entry : filters) {
+        const int open = entry.indexOf('(');
+        if (open == -1) {
+            if (entry == normalised_line) {
+                return true;
+            }
+            continue;
+        }
+        if (entry.substring(0, open) != normalised_line) {
+            continue;
+        }
+        const int close = entry.lastIndexOf(')');
+        const String list = close > open ? entry.substring(open + 1, close) : entry.substring(open + 1);
+        int pos = 0;
+        while (pos <= (int)list.length()) {
+            int end = list.indexOf(',', pos);
+            if (end == -1) {
+                end = list.length();
+            }
+            const String wanted = fold_destination(Screen::NormaliseText(list.substring(pos, end)));
+            if (wanted.length() && destination.indexOf(wanted) >= 0) {
+                return true;
+            }
+            pos = end + 1;
         }
     }
     return false;

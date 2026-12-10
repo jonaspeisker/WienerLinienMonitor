@@ -34,6 +34,7 @@
 
 /**
  * @brief Split a comma separated line filter (e.g. "S2, S3") into entries without spaces.
+ * Commas inside brackets do not split, so "S7(Flughafen,Wolfsthal)" stays one entry.
  */
 std::vector<String> parse_line_filter(const String& value);
 
@@ -42,6 +43,13 @@ std::vector<String> parse_line_filter(const String& value);
  * @return true if the filter is empty or contains the line.
  */
 bool line_matches_filter(const std::vector<String>& filters, const String& line);
+
+/**
+ * @brief Check a departure against a parsed filter with optional destinations, e.g. "S7(Flughafen,Wolfsthal), REX1".
+ * An entry with destinations only matches if one of them is contained in the destination (case and spaces ignored).
+ * @return true if the filter is empty or an entry matches.
+ */
+bool departure_matches_filter(const std::vector<String>& filters, const String& line, const String& towards);
 
 /**
  * @brief A configured stop (RBL or EVA) with an optional minimum departure countdown.
