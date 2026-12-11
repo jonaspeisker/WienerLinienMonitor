@@ -44,13 +44,13 @@ private:
       "Some destinations are abbreviated so for \"Wr.Neustadt Hbf\" filtering by \"neustadt\" works, but \"Wiener Neustadt\" does not.<br>"
       "<i>Examples</i>: \"S2\", \"S45,S3\", \"S2(Mödling),REX1(neustadt)\"";
 
-   const static constexpr char* EcoPrompt =
-      "<br><b>Power Save Mode</b><br>"
-      "Can be enabled manually via short click on reset button or automatically if no data is received for 5 minutes (a stop with no nightline)."
-      "<br>&nbsp;&nbsp;1=Light [Display Off]"
-      "<br>&nbsp;&nbsp;2=Medium [Disply Off + CPU Limit]"
-      "<br>&nbsp;&nbsp;3=Heavy [Disply Off + CPU Limit + WiFi Off]"
-      "<br><i>Examples</i>: \"1\".";
+   const static constexpr char* ActiveTimePrompt =
+      "<br><b>Active Time (optional)</b><br>"
+      "Go into power saving mode outside of specified times. "
+      "Enter days (Mo, Tu, We, Th, Fr, Sa, Su) and full hours, multiple times comma-separated. "
+      "Without days a time applies every day. If empty, the device is always active.<br>"
+      "A long press on the dimming button overrides this until the next start or end.<br>"
+      "<i>Examples</i>: \"6-10\", \"Mo-Fr 6-10, Sa-Su 8-12\", \"Mo,We,Fr 16-19\"";
 
    const static constexpr char* IconsPrompt =
       "<br><b>Show Icons</b><br>"
@@ -82,9 +82,9 @@ private:
 
    static String GetEVAFilterPrompt();
 
-   static String GetPowerModePrompt();
-
    static String GetIconsPrompt();
+
+   static String GetActiveTimePrompt();
 };
 
 #endif // __STRINGS_H__

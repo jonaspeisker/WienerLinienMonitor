@@ -138,6 +138,125 @@ int stop_min_countdown(const std::vector<StopEntry>& stops, const String& id) {
     return 0;
 }
 
+/**
+ * @brief Weekday index (0 = Sunday) of an English abbreviation, -1 if unknown.
+ */
+static int parse_weekday(String name) {
+    static const char* const names[] = {"su", "mo", "tu", "we", "th", "fr", "sa"};
+    name.toLowerCase();
+    for (int i = 0; i < 7; ++i) {
+        if (name == names[i]) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/**
+ * @brief Parse a day token ("Mo" or "Mo-Fr", also wrapping like "Fr-Mo") into weekday bits, 0 if invalid.
+ */
+static uint8_t parse_day_token(const String& token) {
+    const int dash = token.indexOf('-');
+    const int first = parse_weekday(dash == -1 ? token : token.substring(0, dash));
+    const int last = dash == -1 ? first : parse_weekday(token.substring(dash + 1));
+    if (first < 0 || last < 0) {
+        return 0;
+    }
+    uint8_t days = 0;
+    for (int day = first; ; day = (day + 1) % 7) {
+        days |= 1 << day;
+        if (day == last) {
+            break;
+        }
+    }
+    return days;
+}
+
+/**
+ * @brief Parse a full hour (digits only) in [0, max], -1 if invalid.
+ */
+static int parse_hour(const String& text, int max) {
+    if (!text.length() || text.length() > 2) {
+        return -1;
+    }
+    for (int i = 0; i < (int)text.length(); ++i) {
+        if (!isdigit((unsigned char)text[i])) {
+            return -1;
+        }
+    }
+    const int hour = text.toInt();
+    return hour <= max ? hour : -1;
+}
+
+std::vector<TimeWindow> parse_time_windows(const String& value) {
+    std::vector<TimeWindow> windows;
+    uint8_t days = 0;
+    bool invalid_days = false;
+    int pos = 0;
+    while (pos < (int)value.length()) {
+        // Tokens are separated by spaces and commas
+        int end = pos;
+        while (end < (int)value.length() && value[end] != ' ' && value[end] != ',') {
+            ++end;
+        }
+        const String token = value.substring(pos, end);
+        pos = end + 1;
+        if (!token.length()) {
+            continue;
+        }
+        if (!isdigit((unsigned char)token[0])) {
+            // Days collect until a time range closes the window
+            const uint8_t parsed = parse_day_token(token);
+            if (!parsed) {
+                Serial.printf("Active time: ignoring time with invalid days \"%s\"\n", token.c_str());
+                invalid_days = true;
+            }
+            days |= parsed;
+            continue;
+        }
+        const int dash = token.indexOf('-');
+        const int start = dash == -1 ? -1 : parse_hour(token.substring(0, dash), 23);
+        const int stop = dash == -1 ? -1 : parse_hour(token.substring(dash + 1), 24);
+        if (start < 0 || stop < 0) {
+            Serial.printf("Active time: ignoring invalid hours \"%s\"\n", token.c_str());
+        } else if (!invalid_days) {
+            TimeWindow window;
+            window.days = days ? days : 0x7F; // No days means every day
+            window.start = start;
+            window.end = stop;
+            windows.push_back(window);
+        }
+        days = 0;
+        invalid_days = false;
+    }
+    return windows;
+}
+
+bool is_in_time_window(const std::vector<TimeWindow>& windows, const struct tm& now) {
+    if (windows.empty()) {
+        return true;
+    }
+    const int day = now.tm_wday;
+    const int previous_day = (day + 6) % 7;
+    const int hour = now.tm_hour;
+    for (const TimeWindow& window : windows) {
+        if (window.end > window.start) {
+            if ((window.days & (1 << day)) && hour >= window.start && hour < window.end) {
+                return true;
+            }
+        } else {
+            // Past midnight, e.g. 22-2: the evening of a selected day and the morning after it
+            if ((window.days & (1 << day)) && hour >= window.start) {
+                return true;
+            }
+            if ((window.days & (1 << previous_day)) && hour < window.end) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 int layout_rows(Layout layout) {
     return layout == LAYOUT_DETAILED ? 3 : 6;
 }
@@ -146,7 +265,7 @@ int layout_text_lines(Layout layout) {
     return layout == LAYOUT_DETAILED ? 2 : 1;
 }
 
-Configuration::Configuration() : ram_layout(LAYOUT_COMPACT), ram_show_icons(DEFAULT_SHOW_ICONS), ram_eco_mode(ECO_LIGHT), ram_eco_state(ECO_OFF), ram_brightness(100.0) {}
+Configuration::Configuration() : ram_layout(LAYOUT_COMPACT), ram_show_icons(DEFAULT_SHOW_ICONS), ram_eco_state(ECO_OFF), ram_brightness(100.0) {}
 
 Configuration& Configuration::getInstance() {
     static Configuration instance;
@@ -162,9 +281,9 @@ void Configuration::load() {
     this->ram_rbl_filter = this->db.getString(PREF_RBL_FILTER);
     this->ram_eva = this->db.getString(PREF_EVA);
     this->ram_eva_filter = this->db.getString(PREF_EVA_FILTER);
-    this->ram_eco_mode = static_cast<EcoMode>(this->db.getInt(PREF_ECO_MODE, ECO_LIGHT));
     this->ram_eco_state = static_cast<EcoModeState>(this->db.getInt(PREF_ECO_STATE, ECO_OFF));
     this->ram_brightness = this->db.getDouble(PREF_BRIGHTNESS, 100.0);
+    this->ram_active_time = this->db.getString(PREF_ACTIVE_TIME);
     this->end();
 }
 
@@ -259,24 +378,6 @@ const String& Configuration::get_eva() {
     return this->ram_eva;
 }
 
-void Configuration::set_eco_mode(EcoMode value) {
-    this->ram_eco_mode = value;
-    this->begin();
-    this->db.putInt(PREF_ECO_MODE, static_cast<int32_t>(value));
-    this->end();
-}
-
-void Configuration::set_eco_mode(int32_t value) {
-    this->ram_eco_mode = static_cast<EcoMode>(value);
-    this->begin();
-    this->db.putInt(PREF_ECO_MODE, value);
-    this->end();
-}
-
-EcoMode Configuration::get_eco_mode() {
-    return this->ram_eco_mode;
-}
-
 void Configuration::set_eco_mode_state(EcoModeState value) {
     this->ram_eco_state = value;
     this->begin();
@@ -304,4 +405,16 @@ void Configuration::set_brightness(double value) {
 
 double Configuration::get_brightness() {
     return this->ram_brightness;
+}
+
+void Configuration::set_active_time(const String& value) {
+    this->ram_active_time = value;
+    this->ram_active_time.trim();
+    this->begin();
+    this->db.putString(PREF_ACTIVE_TIME, this->ram_active_time);
+    this->end();
+}
+
+const String& Configuration::get_active_time() {
+    return this->ram_active_time;
 }

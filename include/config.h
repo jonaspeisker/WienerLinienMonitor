@@ -2,6 +2,7 @@
 #define __CFG_H__
 
 #include <Preferences.h>
+#include <time.h>
 #include <vector>
 
 // Wheelchair and airplane icons widen the destination and often make it scroll
@@ -13,9 +14,9 @@
 #define PREF_RBL ("STOP_ID")
 #define PREF_EVA_FILTER ("EVA_FILTER")
 #define PREF_EVA ("EVA_NR")
-#define PREF_ECO_MODE ("ECO_MODE")
 #define PREF_ECO_STATE ("ECO_STATE")
 #define PREF_BRIGHTNESS ("BRIGHTNESS")
+#define PREF_ACTIVE_TIME ("ACTIVE_TIME")
 
 #define NS_SETTINGS ("Settings")
 
@@ -31,6 +32,10 @@
 #define INSTRUCTION_FONT_SIZE (4)
 #define SCROLLRATE (2)
 #define DELAY_SCROLL (1000)
+// Anything before this is an unsynchronised clock (2023-11-14)
+#define CLOCK_SYNCED_EPOCH (1700000000)
+// How often the active time window is checked
+#define SCHEDULE_CHECK_DELAY (20000)
 
 /**
  * @brief Split a comma separated line filter (e.g. "S2, S3") into entries without spaces.
@@ -75,6 +80,27 @@ String stop_ids(const std::vector<StopEntry>& stops);
  */
 int stop_min_countdown(const std::vector<StopEntry>& stops, const String& id);
 
+/**
+ * @brief A daily time window in full hours on selected weekdays.
+ */
+struct TimeWindow {
+    uint8_t days;  // Bit per weekday, bit 0 = Sunday (like tm_wday)
+    uint8_t start; // First hour, 0-23
+    uint8_t end;   // Hour the window ends, 0-24, a window past midnight has end <= start
+};
+
+/**
+ * @brief Parse active time windows, e.g. "Mo-Fr 6-10, Sa-Su 8-12" or "Mo,We,Fr 16-19".
+ * Days are Mo Tu We Th Fr Sa Su, a time without days means every day. Invalid parts are skipped.
+ */
+std::vector<TimeWindow> parse_time_windows(const String& value);
+
+/**
+ * @brief Check a local time against parsed time windows.
+ * @return true if the list is empty or a window contains the time.
+ */
+bool is_in_time_window(const std::vector<TimeWindow>& windows, const struct tm& now);
+
 enum Layout {
    LAYOUT_COMPACT = 0,  // 6 rows: line, destination and countdown on one line
    LAYOUT_DETAILED,     // 3 rows: line and destination, stop or platform below
@@ -90,13 +116,6 @@ int layout_rows(Layout layout);
  * @brief Number of text lines per row of a layout.
  */
 int layout_text_lines(Layout layout);
-
-enum EcoMode {
-   NO_ECO = 0,
-   ECO_LIGHT,  // display OFF
-   ECO_MEDIUM, // display OFF + task suspend and reduced CPU
-   ECO_HEAVY   // display OFF + task suspend and reduced CPU + WiFi OFF
-};
 
 enum EcoModeState {
    ECO_OFF = 0,
@@ -116,9 +135,9 @@ class Configuration {
         String ram_eva_filter;
         String ram_eva;
         /* Power Mode Configuration */
-        EcoMode ram_eco_mode;
         EcoModeState ram_eco_state;
         double ram_brightness;
+        String ram_active_time;
 
         static Layout verify_layout(int32_t value);
 
@@ -155,16 +174,15 @@ class Configuration {
         void set_eva(const String& value);
         const String& get_eva();
 
-        void set_eco_mode(EcoMode value);
-        void set_eco_mode(int32_t value);
-        EcoMode get_eco_mode();
-
         void set_eco_mode_state(EcoModeState value);
         void set_eco_mode_state(int32_t value);
         EcoModeState get_eco_mode_state();
 
         void set_brightness(double value);
         double get_brightness();
+
+        void set_active_time(const String& value);
+        const String& get_active_time();
 };
 
 #endif // __CFG_H__

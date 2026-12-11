@@ -10,12 +10,12 @@
 #define DEFAULT_PWM_RESOLUTION 8
 #define DEFAULT_MAX_LEVEL 255 // 2^DEFAULT_PWM_RESOLUTION - 1
 
-#define PARAM_ID_ECO "power_mode"
 #define PARAM_ID_RBL "rbl"
 #define PARAM_ID_FILTER_RBL "filter_rbl"
 #define PARAM_ID_EVA "eva"
 #define PARAM_ID_FILTER_EVA "filter_eva"
 #define PARAM_ID_ICONS "show_icons"
+#define PARAM_ID_ACTIVE_TIME "active_time"
 
 extern void task_screen_update(void* pvParameters);
 class PowerManager {

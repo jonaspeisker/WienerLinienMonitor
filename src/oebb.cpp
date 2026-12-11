@@ -5,9 +5,6 @@
 #include "oebb.h"
 #include "screen.h"
 
-// Anything before this is an unsynchronised clock (2023-11-14)
-#define CLOCK_SYNCED_EPOCH 1700000000
-
 /**
  * @brief Decode the HTML entities Scotty uses for non-ASCII characters (e.g. "M&#246;dling").
  * The result is UTF-8 and passed through Screen::NormaliseText, so umlauts are kept for the Latin-1 fonts.

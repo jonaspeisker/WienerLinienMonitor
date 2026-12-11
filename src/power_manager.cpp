@@ -17,9 +17,6 @@ PowerManager& PowerManager::getInstance() {
 
 void PowerManager::configure_wifi_manager() {
     Configuration& config = Configuration::getInstance();
-    static String prompt_eco = StringDatabase::GetPowerModePrompt();
-    static String val_eco    = String(config.get_eco_mode());
-    
     static String prompt_rbl = StringDatabase::GetRBLPrompt();
     static String val_rbl    = config.get_rbl();
     
@@ -35,12 +32,13 @@ void PowerManager::configure_wifi_manager() {
     static String prompt_filter_eva = StringDatabase::GetEVAFilterPrompt();
     static String val_filter_eva    = config.get_eva_filter();
 
-    static WiFiManagerParameter param_eco(PARAM_ID_ECO, prompt_eco.c_str(), String(config.get_eco_mode()).c_str(), 2);
     static WiFiManagerParameter param_rbl(PARAM_ID_RBL, prompt_rbl.c_str(), config.get_rbl().c_str(), 128);
     static WiFiManagerParameter param_eva(PARAM_ID_EVA, prompt_eva.c_str(), config.get_eva().c_str(), 128);
     static WiFiManagerParameter param_icons(PARAM_ID_ICONS, prompt_icons.c_str(), val_icons.c_str(), 2);
     static WiFiManagerParameter param_filter_rbl(PARAM_ID_FILTER_RBL, prompt_filter_rbl.c_str(), config.get_rbl_filter().c_str(), 64);
     static WiFiManagerParameter param_filter_eva(PARAM_ID_FILTER_EVA, prompt_filter_eva.c_str(), config.get_eva_filter().c_str(), 128);
+    static String prompt_active_time = StringDatabase::GetActiveTimePrompt();
+    static WiFiManagerParameter param_active_time(PARAM_ID_ACTIVE_TIME, prompt_active_time.c_str(), config.get_active_time().c_str(), 64);
     static WiFiManagerParameter html_hline("<hr>");
 
     // 3. Add to manager
@@ -52,7 +50,7 @@ void PowerManager::configure_wifi_manager() {
     wifi_manager.addParameter(&html_hline);
     wifi_manager.addParameter(&param_icons);
     wifi_manager.addParameter(&html_hline);
-    wifi_manager.addParameter(&param_eco);
+    wifi_manager.addParameter(&param_active_time);
 }
 
 void PowerManager::save_wfi_manager_parameters(WiFiManager& wifi_manager){
@@ -61,9 +59,7 @@ void PowerManager::save_wfi_manager_parameters(WiFiManager& wifi_manager){
     for(int i=0; i< wifi_manager.getParametersCount(); i++) {
         WiFiManagerParameter& parameter = *(parameters[i]);
         String id = parameter.getID();
-        if (id == PARAM_ID_ECO){
-            config.set_eco_mode(String(parameter.getValue()).toInt());
-        } else if (id == PARAM_ID_RBL){
+        if (id == PARAM_ID_RBL){
             config.set_rbl(parameter.getValue());
         } else if (id == PARAM_ID_EVA){
             config.set_eva(parameter.getValue());
@@ -71,6 +67,8 @@ void PowerManager::save_wfi_manager_parameters(WiFiManager& wifi_manager){
             config.set_rbl_filter(parameter.getValue());
         } else if (id == PARAM_ID_FILTER_EVA){
             config.set_eva_filter(parameter.getValue());
+        } else if (id == PARAM_ID_ACTIVE_TIME){
+            config.set_active_time(parameter.getValue());
         } else if (id == PARAM_ID_ICONS){
             config.set_show_icons(String(parameter.getValue()).toInt() == 1);
         }
@@ -376,53 +374,20 @@ bool PowerManager::is_eco_active() {
 }
 
 void PowerManager::eco_mode_on() {
-    Configuration& config = Configuration::getInstance();
-    switch (config.get_eco_mode())
-    {
-        case ECO_HEAVY:
-            display_off();
-            wifi_stop();
-            task_suspend();
-            set_cpu_frequency(80);
-            break;
-        case ECO_MEDIUM:
-            display_off();
-            task_suspend();
-            set_cpu_frequency(80);
-            break;
-        case ECO_LIGHT:
-            display_off();
-            break;
-        default:
-            break;// Ignore invalid mode
-        }
+    display_off();
+    wifi_stop();
+    task_suspend();
+    set_cpu_frequency(80);
 }
 
 void PowerManager::eco_mode_off() {
-    Configuration& config = Configuration::getInstance();
-    switch (config.get_eco_mode())
-    {
-        case ECO_HEAVY:
-            set_cpu_frequency(240);
-            task_resume();
-            wifi_start();
-            display_on();
-            break;
-        case ECO_MEDIUM:
-            set_cpu_frequency(240);
-            task_resume();
-            display_on();
-            break;
-        case ECO_LIGHT:
-            display_on();
-            break;           
-        default:
-            break;// Ignore invalid mode
-    }
+    set_cpu_frequency(240);
+    task_resume();
+    wifi_start();
+    display_on();
 }
 
 void PowerManager::task_config_portal(void *pvParameters) {
-    Configuration& config = Configuration::getInstance();
     PowerManager* pm = (PowerManager*)pvParameters;
 
     while(true) {
@@ -433,9 +398,7 @@ void PowerManager::task_config_portal(void *pvParameters) {
         Serial.println(F("Config Task: Starting Portal..."));
 
         if (pm->is_eco_active()){
-            if(config.get_eco_mode() == ECO_HEAVY) {
-                pm->wifi_start();
-            }
+            pm->wifi_start();
             pm->backlight_on(100);
         }
         pm->reconfigure();
@@ -445,9 +408,7 @@ void PowerManager::task_config_portal(void *pvParameters) {
         }
         if(pm->is_eco_active()) {
             pm->display_off();
-            if (config.get_eco_mode() == ECO_HEAVY) {
-                pm->wifi_stop();
-            }
+            pm->wifi_stop();
         }
     }
 }

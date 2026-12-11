@@ -20,10 +20,10 @@ String StringDatabase::GetEVAFilterPrompt() {
   return String(EVAFilterPrompt);
 }
 
-String StringDatabase::GetPowerModePrompt() {
-  return String(EcoPrompt);
-}
-
 String StringDatabase::GetIconsPrompt() {
   return String(IconsPrompt);
+}
+
+String StringDatabase::GetActiveTimePrompt() {
+  return String(ActiveTimePrompt);
 }

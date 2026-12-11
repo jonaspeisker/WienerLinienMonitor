@@ -20,6 +20,7 @@
 /* Function Declarations */
 void task_data_coordinator(void* pvParameters);
 void task_screen_update(void* pvParameters);
+void task_schedule(void* pvParameters);
 
 void action_dim();
 void action_eco_mode(unsigned long time_pressed);
@@ -27,7 +28,7 @@ void action_reset(unsigned long time_pressed);
 void action_switch_layout();
 void action_reconfigure();
 
-void activate_eco_mode();
+void activate_eco_mode(EcoModeState state = ECO_ON);
 void deactivate_eco_mode();
 void on_reconfigured();
 
@@ -118,6 +119,51 @@ void task_screen_update(void* pvParameters) {
         vTaskDelay(pdMS_TO_TICKS(SCREEN_UPDATE_DELAY));
     }
 }
+/**
+ * @brief Switch power save mode at the start and end of the active time windows.
+ * Only the edges act, so a manual change with the button lasts until the next start or end.
+ */
+void task_schedule(void* pvParameters) {
+    PowerManager& pm = PowerManager::getInstance();
+    TraficManager& traffic_manager = TraficManager::getInstance();
+    Configuration& config = Configuration::getInstance();
+    bool has_baseline = false;
+    bool was_in_window = true;
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(SCHEDULE_CHECK_DELAY));
+        const time_t now = time(nullptr);
+        if (now < CLOCK_SYNCED_EPOCH || pm.is_portal_active()) {
+            continue;
+        }
+        struct tm local;
+        localtime_r(&now, &local);
+        // Parsed every time so changes from the config portal apply without a restart
+        const bool in_window = is_in_time_window(parse_time_windows(config.get_active_time()), local);
+        if (!has_baseline) {
+            // No action after boot: the eco state is persisted and the device restarts daily
+            has_baseline = true;
+            was_in_window = in_window;
+            continue;
+        }
+        if (in_window == was_in_window) {
+            continue;
+        }
+        if (traffic_manager.acquire() != pdTRUE) {
+            // Retry at the next check
+            continue;
+        }
+        if (!in_window && config.get_eco_mode_state() == ECO_OFF) {
+            Serial.println(F("Schedule: active time ended -> power save on"));
+            activate_eco_mode(ECO_AUTOMATIC_ON);
+        } else if (in_window && pm.is_eco_active()) {
+            Serial.println(F("Schedule: active time started -> power save off"));
+            deactivate_eco_mode();
+        }
+        traffic_manager.release();
+        was_in_window = in_window;
+    }
+}
+
 /* Button Action Callbacks */
 
 void action_reset(unsigned long time_pressed){
@@ -201,18 +247,26 @@ void on_reconfigured() {
 
 /* Eco Mode State Transitions Functions */
 
-void activate_eco_mode() {
+void activate_eco_mode(EcoModeState state) {
     PowerManager& pm = PowerManager::getInstance();
     Configuration& config = Configuration::getInstance();
     pm.eco_mode_on();
-    config.set_eco_mode_state(ECO_ON);
+    config.set_eco_mode_state(state);
 }
 
+/**
+ * @brief Leave power save mode. The caller must hold the TraficManager lock.
+ */
 void deactivate_eco_mode() {
     PowerManager& pm = PowerManager::getInstance();
     Configuration& config = Configuration::getInstance();
+    // Nothing was fetched while WiFi was off: drop the old departures before the screen resumes
+    TraficManager::getInstance().update(std::vector<Monitor>());
     pm.eco_mode_off();
     config.set_eco_mode_state(ECO_OFF);
+    // Fetch now instead of waiting for the next update interval
+    wl_departure.setup();
+    oebb_departure.setup();
 }
 
 /**
@@ -340,6 +394,10 @@ void setup() {
         oebb_departure.set_notification(data_coordinator);
     } else {
         Serial.printf("Could not create data coordinator task: %d\n", status);
+    }
+    status = xTaskCreatePinnedToCore(task_schedule, "task_schedule", 1024 * 6, NULL, 1, NULL, APP_CPU_NUM);
+    if (status != pdPASS) {
+        Serial.printf("Could not create schedule task: %d\n", status);
     }
     pm.draw();
 }
