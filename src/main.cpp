@@ -202,12 +202,10 @@ void action_eco_mode(unsigned long time_pressed){
             switch (config.get_eco_mode_state())
             {
                 case ECO_OFF:
-                    config.set_brightness(0.0);
                     activate_eco_mode();
                     break;
                 case ECO_ON:
                 case ECO_AUTOMATIC_ON:
-                    config.set_brightness(100.0);
                     deactivate_eco_mode();
                     break;
                 default:
